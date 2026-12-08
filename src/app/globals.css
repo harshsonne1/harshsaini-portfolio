@@ -2145,3 +2145,13 @@ body {
 .act-mark {
   color: var(--color-act);
 }
+
+/* the race-complete screen in /drive fades in over the pulled-back camera */
+@keyframes drivefade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -28,6 +28,8 @@ import { DotLoader } from "./DotLoader";
 import GlitchInitial from "./GlitchInitial";
 import { ShaderBackground } from "./ShaderBackground";
 import { ExperimentCard } from "./ExperimentCard";
+import { HoverLive } from "./HoverLive";
+import MagneticCursor from "./MagneticCursor";
 
 // measured from the files themselves — if you swap an asset, remeasure
 const ASPECT = {
@@ -52,6 +54,8 @@ const ASPECT = {
   space: 553 / 438,
   weather: 1584 / 1586,
   pingPong: 1, // the dot matrix is square
+  // the game's menu, cropped to a wide band so the row is a banner and not a poster
+  drive: 1920 / 600,
 } as const;
 
 // A full-bleed picture tile: the stage's own padding is bypassed by absolute
@@ -102,6 +106,27 @@ export function Experiments() {
       </div>
 
       <div className="exp-gallery">
+        {/* Σ 3.2 — the game opens the wall: a wide banner that opens the real thing, and plays on hover */}
+        <div className="exp-row">
+          {/* the same label cursor the Work tiles use, saying "Play Now" over this one */}
+          <MagneticCursor label="Play Now" size={150} triggerSelector="[data-cursor]" />
+          <ExperimentCard
+            title="Hush Drive"
+            description="A retrowave arcade racer that runs in the browser: a timed lap, or a free roam through tunnels, flyovers and a night city. Click to play."
+            aspect={ASPECT.drive}
+            link="/drive"
+            cursorLabel="Play Now"
+            className="exp-on-dark"
+            component={
+              <HoverLive
+                src="/experiments/hush-drive.webp"
+                alt="A purple muscle car cruising past a huge sun on the Hush Drive menu"
+                live="/drive?preview"
+                title="Hush Drive, running"
+              />
+            }
+          />
+        </div>
         {/* Σ 4.06 */}
         <div className="exp-row">
           {/* opens full size like the playground — the preview is sandboxed,
@@ -283,6 +308,7 @@ export function Experiments() {
             }
           />
         </div>
+
       </div>
     </section>
   );

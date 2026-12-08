@@ -33,6 +33,12 @@ type ExperimentCardProps = {
   /** standalone document to open full size when the tile is clicked. Tiles
       without one stay exactly as they were: live, inline, not clickable. */
   href?: string;
+  /** a page of the site to go to when the tile is clicked (a plain link, in the same tab) —
+      for something that is a whole page of its own rather than a document to preview. */
+  link?: string;
+  /** the label of the cursor card that follows the pointer over a `link` tile (the same card
+      the Work tiles show as "View case"); the page supplies the cursor itself. */
+  cursorLabel?: string;
 };
 
 export function ExperimentCard({
@@ -43,6 +49,8 @@ export function ExperimentCard({
   className = "",
   fontSize = "clamp(0.85rem, 7cqi, 2.75rem)",
   href,
+  link,
+  cursorLabel,
 }: ExperimentCardProps) {
   const ref = useRef<HTMLElement>(null);
   const [live, setLive] = useState(false);
@@ -88,7 +96,7 @@ export function ExperimentCard({
           its title is there only for anyone reading the page aloud. An
           openable one names itself, since a tile you can click should say
           what it opens. */}
-      {href ? (
+      {href || link ? (
         <>
           <h3 className="exp-title">{title}</h3>
           <p className="sr-only">{description}</p>
@@ -102,7 +110,7 @@ export function ExperimentCard({
 
       {/* an openable tile says so with a corner arrow, since there is no
           caption left to explain it */}
-      {href && (
+      {(href || link) && (
         <span aria-hidden="true" className="exp-open">
           <svg
             viewBox="0 0 24 24"
@@ -122,6 +130,15 @@ export function ExperimentCard({
 
       {/* the whole tile is the hit area — sits above the stage so the click
           lands on the card rather than being swallowed by the preview */}
+      {link && (
+        <a
+          href={link}
+          data-cursor={cursorLabel}
+          className="absolute inset-0 z-10 cursor-pointer focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-current"
+        >
+          <span className="sr-only">Open {title}</span>
+        </a>
+      )}
       {href && (
         <>
           <button

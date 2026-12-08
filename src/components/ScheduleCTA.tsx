@@ -12,19 +12,35 @@ type ScheduleCTAProps = {
   href?: string;
   /* opens in a new tab — for the resume PDF, so the page isn't left behind */
   newTab?: boolean;
+  /* renders a button instead of a link, for actions that are not navigation */
+  onClick?: () => void;
+  className?: string;
 };
 
 export function ScheduleCTA({
   label = "Schedule a call",
   href,
   newTab = false,
+  onClick,
+  className = "",
 }: ScheduleCTAProps = {}) {
+  const cls = `group relative inline-flex items-center justify-center px-6 py-2.5 text-sm text-fg ${className}`;
+  const Wrap = (props: { children: React.ReactNode }) =>
+    onClick ? (
+      <button type="button" onClick={onClick} className={cls}>
+        {props.children}
+      </button>
+    ) : (
+      <a
+        href={href ?? `mailto:${site.email}`}
+        {...(newTab ? { target: "_blank", rel: "noreferrer" } : {})}
+        className={cls}
+      >
+        {props.children}
+      </a>
+    );
   return (
-    <a
-      href={href ?? `mailto:${site.email}`}
-      {...(newTab ? { target: "_blank", rel: "noreferrer" } : {})}
-      className="group relative inline-flex items-center justify-center px-6 py-2.5 text-sm text-fg"
-    >
+    <Wrap>
       <span
         aria-hidden="true"
         className={`${corner} left-1.5 top-1.5 border-l border-t group-hover:left-0 group-hover:top-0`}
@@ -49,6 +65,6 @@ export function ScheduleCTA({
           {label}
         </span>
       </span>
-    </a>
+    </Wrap>
   );
 }
