@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { PerformanceMonitor } from "@react-three/drei";
+import { PerformanceMonitor, Preload, useProgress } from "@react-three/drei";
+import { DriveLoading } from "./DriveLoading";
 import {
   Bloom,
   ChromaticAberration,
@@ -99,6 +100,7 @@ function World({
   const shadowRef = useRef<THREE.Group>(null);
   const shadowCast = useMemo(() => castShadowMaterial(), []);
   const shadowCastRef = useRef<THREE.Mesh>(null);
+  const sunBlend = useRef(1); // 1 = the menu's sun, 0 = the race's
   const car = useRef<CarState>(makeCar(START_S));
   const sample = useMemo(makeSample, []);
   const ahead = useMemo(makeSample, []);
@@ -370,20 +372,23 @@ function World({
     // On the menu the sun swings round to sit ahead of the side-on camera, a little to one
     // side and low, so it fills the background behind the cruising car; in the game it is
     // back where it always is.
-    if (k.phase === "title") {
+    // The menu's sun stands ahead of the side-on camera; in the race it is fixed in the world.
+    // Pressing Start used to snap one to the other in a single frame, which is a visible jump
+    // in the sky, the glow and every light, so the two are now blended over about a second.
+    {
       tmp.right.copy(sample.rb).multiplyScalar(0.93).addScaledVector(tmp.fwd, 0.38);
       tmp.right.y = 0;
       tmp.right.normalize();
-      liveSun[0] = tmp.right.x * 0.995;
-      liveSun[1] = 0.16;
-      liveSun[2] = tmp.right.z * 0.995;
-    } else {
-      // In the game the sun stands still in the world, always in the same place. Its direction
-      // is picked per track: the way the road faces for most of the lap.
       const flat = Math.hypot(SUN_DIR[0], SUN_DIR[2]);
-      liveSun[0] = Math.sin(track.sunAz + 0.12) * flat;
-      liveSun[1] = SUN_DIR[1];
-      liveSun[2] = Math.cos(track.sunAz + 0.12) * flat;
+      sunBlend.current += ((k.phase === "title" ? 1 : 0) - sunBlend.current) * damp(3.5, dt);
+      const w = sunBlend.current;
+      const mx = tmp.right.x * 0.995;
+      const mz = tmp.right.z * 0.995;
+      const rx = Math.sin(track.sunAz + 0.12) * flat;
+      const rz = Math.cos(track.sunAz + 0.12) * flat;
+      liveSun[0] = rx + (mx - rx) * w;
+      liveSun[1] = SUN_DIR[1] + (0.16 - SUN_DIR[1]) * w;
+      liveSun[2] = rz + (mz - rz) * w;
     }
 
     // ---- chase camera
@@ -733,7 +738,18 @@ export default function Game() {
   const [switching, setSwitching] = useState(false);
   // quality follows the frame rate: if it falls, the resolution and the edge smoothing come down
   const [lowQ, setLowQ] = useState(false);
-  const [res, setRes] = useState(1.5); // render scale: eases down when frames get slow, back up when they recover
+  // The menu is only shown once everything has loaded and the shaders are compiled, so it
+  // never appears half-built; until then the portfolio's loading cover is on top.
+  const { progress, active } = useProgress();
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (ready) return;
+    const id = window.setTimeout(() => setReady(true), progress >= 100 && !active ? 1200 : 14000);
+    return () => window.clearTimeout(id);
+  }, [progress, active, ready]);
+  const mountedAt = useRef(0);
+  if (mountedAt.current === 0) mountedAt.current = performance.now();
+  const [res, setRes] = useState(1.5); // render scale: steps down once if the machine cannot keep up, and stays there
   // the result of a finished race: the time, and the best so far
   const [result, setResult] = useState<{ time: number; best: number; isBest: boolean } | null>(null);
   const finish = (time: number) => {
@@ -808,19 +824,33 @@ export default function Game() {
 
   return (
     <div
-      className={`${hudFont.className} fixed inset-0 select-none overflow-hidden bg-[#1c0a4e] text-white`}
+      className={`${hudFont.className} fixed inset-0 select-none overflow-hidden bg-[#0a0a0a] text-white`}
     >
       <Canvas
-        dpr={lowQ ? Math.min(1, res) : res}
-        camera={{ fov: 55, near: 1.5, far: 6000, position: [0, 4, 10] }}
+        dpr={res}
+        camera={{ fov: 55, near: 1.2, far: 6000, position: [0, 4, 10] }}
         gl={{ antialias: false, toneMapping: THREE.NoToneMapping }}
       >
+        {/* Resizing the canvas or rebuilding the post-processing buffers makes the picture blink,
+            so quality only ever steps DOWN, a couple of times at most, and never back up */}
         <PerformanceMonitor
-          onChange={({ factor }) => setRes(Math.round((0.75 + 0.75 * factor) * 20) / 20)}
-          onDecline={() => setLowQ(true)}
-          onIncline={() => setLowQ(false)}
-          flipflops={3}
+          onDecline={() => {
+            // the first seconds are slow while everything loads and compiles; that is not the
+            // machine being too slow, and resizing then would blink the screen at the worst time
+            if (performance.now() - mountedAt.current < 15000) return;
+            setRes((r) => (r > 1.2 ? 1.25 : 1));
+            setLowQ(true);
+          }}
+          flipflops={2}
+          onFallback={() => {
+            if (performance.now() - mountedAt.current < 15000) return;
+            setRes(1);
+            setLowQ(true);
+          }}
         />
+        {/* compile every material up front, including the race scenery that is hidden on the menu,
+            so pressing Start does not stall while the shaders build */}
+        <Preload all />
         <World
           key={mode}
           mode={mode}
@@ -835,9 +865,11 @@ export default function Game() {
         />
       </Canvas>
 
+      {!PREVIEW && <DriveLoading done={ready} />}
+
       {/* top bar */}
-      {!PREVIEW && <MusicPlayer started={started} />}
-      {!PREVIEW && !started && !switching && (
+      {!PREVIEW && ready && <MusicPlayer started={started} />}
+      {!PREVIEW && ready && !started && !switching && (
         <div
           className="absolute inset-x-0 top-0 z-20 flex items-start justify-between p-4 text-sm"
           style={{ fontFamily: "var(--font-sans)" }}
@@ -851,7 +883,7 @@ export default function Game() {
           <div className="text-white/55">Beta version 1.0</div>
         </div>
       )}
-      {!PREVIEW && !started && !switching && (
+      {!PREVIEW && ready && !started && !switching && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[16%] z-20 flex justify-center gap-6">
           <div className="pointer-events-auto">
             <ScheduleCTA label="Start" onClick={() => go("race")} className="!text-white !text-base" />

@@ -505,24 +505,24 @@ export function Road({ track }: { track: Track }) {
   return (
     <group>
       <mesh geometry={g.verge}>
-        <meshBasicMaterial color={PALETTE.verge} />
+        <meshBasicMaterial color={PALETTE.verge} fog={false} polygonOffset polygonOffsetFactor={4} polygonOffsetUnits={4} />
       </mesh>
       <mesh geometry={g.road}>
-        <meshBasicMaterial map={g.tarmac} color="#d4ccd2" />
+        <meshBasicMaterial map={g.tarmac} color="#d4ccd2" fog={false} />
       </mesh>
       {[g.bandL, g.bandR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={3}>
-          <meshBasicMaterial color={hdr("#ff7a1c", 3.0)} toneMapped={false} />
+          <meshBasicMaterial color={hdr("#ff7a1c", 3.0)} toneMapped={false} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
         </mesh>
       ))}
       {[g.wallL, g.wallR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={2}>
-          <meshBasicMaterial color={hdr("#9a52f2", 1.15)} toneMapped={false} />
+          <meshBasicMaterial color={hdr("#9a52f2", 1.15)} toneMapped={false} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
         </mesh>
       ))}
       {[g.coreL, g.coreR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={4}>
-          <meshBasicMaterial color={hdr("#ffe9a6", 4.8)} toneMapped={false} />
+          <meshBasicMaterial color={hdr("#ffe9a6", 4.8)} toneMapped={false} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} />
         </mesh>
       ))}
     </group>
@@ -640,7 +640,7 @@ function palmLeaf(len: number, halfWidth: number, droop: number) {
  *  out in world space (so every tuft and tree leans the same way, whichever way it was turned)
  *  and brought back into the instance's own space. Amount grows with height above the root,
  *  and a slow wave travels across the ground so it reads as gusts, not everything at once. */
-function addWind(mat: THREE.Material, key: string, height: number, amount: number, flutter: number) {
+function addWind(mat: THREE.Material, key: string, height: number, amount: number, flutter: number, fade?: [number, number]) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
@@ -664,6 +664,13 @@ function addWind(mat: THREE.Material, key: string, height: number, amount: numbe
           w.z += cos(uTime * 2.2 + position.z * 2.7 + position.x * 1.9 + at.y * 0.7) * ${flutter.toFixed(3)} * h;
           float sc = length(instanceMatrix[0].xyz);
           transformed += (transpose(mat3(instanceMatrix)) * w) / (sc * sc);
+          ${
+            fade
+              ? `// shrink away with distance, so the far edge of the grass is a soft taper and not a line
+          vec2 wp = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz;
+          transformed *= 1.0 - smoothstep(${fade[0].toFixed(1)}, ${fade[1].toFixed(1)}, length(wp - cameraPosition.xz));`
+              : ""
+          }
         }`,
       );
   };
@@ -940,7 +947,7 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
       // small cells, so the far ones can be switched off: the grass is only worth drawing
       // within a few hundred metres, and there is a lot of it
       const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, side: THREE.DoubleSide });
-      addWind(grassMat, "grass-wind-v1", 0.5, 0.2, 0.045); // grass bends and ripples in the wind
+      addWind(grassMat, "grass-wind-v2", 0.5, 0.2, 0.045, [170, 340]); // grass bends and ripples in the wind
       const grass = chunkedInstances(
         grassGeometry(),
         grassMat,
@@ -1051,7 +1058,7 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
         if (!bs) continue;
         const dx = bs.center.x - cp.x;
         const dz = bs.center.z - cp.z;
-        const r = 300 + bs.radius;
+        const r = 350 + bs.radius;
         ch.visible = dx * dx + dz * dz < r * r;
       }
     }
