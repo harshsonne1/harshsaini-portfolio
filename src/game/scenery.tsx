@@ -497,7 +497,7 @@ function roadTexture() {
 
 const CURB = 0.5; // height of the kerb blocks the neon tube runs along
 
-export function Road({ track }: { track: Track }) {
+export function Road({ track, menu = false }: { track: Track; menu?: boolean }) {
   const g = useMemo(() => {
     const tube = ROAD_HALF_WIDTH + CURB_W * 0.4; // the tube runs along the top of the kerb blocks
     return {
@@ -524,17 +524,19 @@ export function Road({ track }: { track: Track }) {
       <mesh geometry={g.road}>
         <meshBasicMaterial map={g.tarmac} color="#d4ccd2" fog={false} />
       </mesh>
-      {[g.bandL, g.bandR].map((m, i) => (
+      {/* the glowing tube along the kerb is for the race; on the menu it would only show as a stray
+          white line across the far side of the road */}
+      {!menu && [g.bandL, g.bandR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={3}>
           <meshBasicMaterial color={hdr("#ff7a1c", 3.0)} toneMapped={false} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} />
         </mesh>
       ))}
-      {[g.wallL, g.wallR].map((m, i) => (
+      {!menu && [g.wallL, g.wallR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={2}>
           <meshBasicMaterial color={hdr("#9a52f2", 1.15)} toneMapped={false} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
         </mesh>
       ))}
-      {[g.coreL, g.coreR].map((m, i) => (
+      {!menu && [g.coreL, g.coreR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={4}>
           <meshBasicMaterial color={hdr("#ffe9a6", 4.8)} toneMapped={false} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} />
         </mesh>
@@ -1414,7 +1416,7 @@ export function Scenery({ track, menu = false }: { track: Track; menu?: boolean 
       <Sun />
       <Sea />
       <Terrain track={track} />
-      <Road track={track} />
+      <Road track={track} menu={menu} />
       <group visible={!menu}>
         <Chevrons track={track} />
         <Hills track={track} />
