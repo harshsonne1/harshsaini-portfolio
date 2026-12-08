@@ -17,7 +17,7 @@ export const PALETTE = {
   seaMid: "#7a2a86",
   land: "#4d2278",
   sand: "#7a3ca4",
-  cliff: "#1d0a38",
+  cliff: "#3a1a58",
 
   // road
   road: "#34232c", // warm dark aubergine, measured from the reference road (#2F222B to #3C2731)

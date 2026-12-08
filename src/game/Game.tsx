@@ -1,5 +1,6 @@
 "use client";
 
+import "./shaderGuard"; // must come first: patches three's shader chunks before any material compiles
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { PerformanceMonitor, Preload, useProgress } from "@react-three/drei";

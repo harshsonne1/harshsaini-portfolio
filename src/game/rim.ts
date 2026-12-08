@@ -21,7 +21,10 @@ export function addRim(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         {
-          float rimF = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), ${power.toFixed(1)});
+          // the base is clamped to 0..1: a surface facing the camera head-on gives a dot product of
+          // 1.0000001, and pow() of a negative number is NaN, which the bloom pass then spreads
+          // across the screen as a big white block for a frame
+          float rimF = pow(clamp(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), ${power.toFixed(1)});
           totalEmissiveRadiance += uRimColor * rimF * uRimStrength;
         }`,
       );

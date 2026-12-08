@@ -242,7 +242,11 @@ export function stepCar(
   a -= BRAKE * car.brk * (1 - 0.3 * d); // braking in a slide is gentler
   // engine braking: off the throttle the car slows, more the faster it goes, so a
   // sharp bend means lifting early
-  a -= (1 - throttle) * (1.5 + 0.001 * car.v * car.v) * (1 - 0.5 * d);
+  // Letting go of the gas brings the car down as fast as the gas brings it up: about 12 m/s^2
+  // even at a crawl, rising with speed, so 200 mph is gone in about 5 s and the car is at a
+  // standstill soon after, where it used to coast for ages.
+  const gearPull = 12 + 0.12 * car.v;
+  a -= (1 - throttle) * gearPull * (1 - 0.5 * d);
   a -= ROLLING * Math.sign(car.v) + DRAG * car.v * Math.abs(car.v);
   // Speed is relative to what you are doing with the car. Going sideways costs
   // real speed, so a slide, or any hard steering, knocks it back, and then the

@@ -368,7 +368,21 @@ export function Terrain({ track }: { track: Track }) {
   const geo = useMemo(() => buildTerrain(track), [track]);
   return (
     <mesh geometry={geo}>
-      <meshStandardMaterial vertexColors flatShading roughness={1} />
+      <meshStandardMaterial
+        vertexColors
+        flatShading
+        roughness={1}
+        onBeforeCompile={(shader) => {
+          // land facing away from the sun (the far shore, seen from the road) went almost black
+          // and read as a flat wall; a share of its own colour is added back, so it keeps its
+          // shape and its colour at a distance
+          shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <emissivemap_fragment>",
+            "#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.5;",
+          );
+        }}
+        customProgramCacheKey={() => "terrain-lift-v1"}
+      />
     </mesh>
   );
 }

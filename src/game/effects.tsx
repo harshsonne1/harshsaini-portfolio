@@ -224,7 +224,7 @@ export function Smoke() {
   return <points geometry={st.g} material={st.mat} frustumCulled={false} renderOrder={3} />;
 }
 
-const NS = 900; // sparks
+const NS = 2000; // sparks
 
 /**
  * Wall sparks, as streaks. Scraping a wall throws a stream of bright streaks along it: each one
@@ -262,6 +262,7 @@ export function Sparks() {
       len: new Float32Array(NS),
       wid: new Float32Array(NS),
       next: 0,
+      carry: 0,
       fwd: new THREE.Vector3(),
       tmp: new THREE.Vector3(),
       side: new THREE.Vector3(),
@@ -282,7 +283,10 @@ export function Sparks() {
       s.fwd.copy(front).sub(rear);
       s.fwd.y = 0;
       s.fwd.normalize();
-      const n = Math.ceil(carFx.hit * 12 * Math.min(2, dt * 60));
+      // a heavy shower: about 2500 a second at full contact, however fast the frames come
+      s.carry += carFx.hit * 2500 * dt;
+      const n = Math.floor(s.carry);
+      s.carry -= n;
       for (let k = 0; k < n; k++) {
         const i = s.next++ % NS;
         const t = Math.random();
@@ -293,10 +297,10 @@ export function Sparks() {
         s.v[i * 3] = (Math.random() - 0.5) * 2.5 - s.fwd.x * Math.random() * 4;
         s.v[i * 3 + 1] = 0.8 + Math.random() * 3.2;
         s.v[i * 3 + 2] = (Math.random() - 0.5) * 2.5 - s.fwd.z * Math.random() * 4;
-        s.life[i] = 0.35 + Math.random() * 0.45;
+        s.life[i] = 0.4 + Math.random() * 0.6;
         // longer streaks the faster the car is going
         s.len[i] = Math.min(7, 0.8 + carFx.v * 0.05 * (0.5 + Math.random()));
-        s.wid[i] = 0.01 + Math.random() * 0.018;
+        s.wid[i] = 0.016 + Math.random() * 0.03;
       }
     }
     // (the road's direction for the streaks: the way the car points, taken from its tyres)
@@ -330,7 +334,7 @@ export function Sparks() {
       q[o + 9] = s.b.x + s.side.x * 0.15; q[o + 10] = s.b.y + s.side.y * 0.15; q[o + 11] = s.b.z + s.side.z * 0.15;
       // white-hot yellow at the head, orange and pink down the tail
       const c = s.col;
-      const hr = 3.4 * l, hg = 2.2 * l, hb = 0.7 * l;
+      const hr = 4.2 * l, hg = 2.8 * l, hb = 0.9 * l;
       const tr = 1.9 * l, tg = 0.5 * l, tb = 0.6 * l;
       c[o] = c[o + 3] = hr; c[o + 1] = c[o + 4] = hg; c[o + 2] = c[o + 5] = hb;
       c[o + 6] = c[o + 9] = tr; c[o + 7] = c[o + 10] = tg; c[o + 8] = c[o + 11] = tb;
