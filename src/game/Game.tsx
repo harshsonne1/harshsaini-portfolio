@@ -887,7 +887,7 @@ export default function Game() {
       {!PREVIEW && ready && !started && !switching && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[16%] z-20 flex justify-center gap-6">
           <div className="pointer-events-auto">
-            <ScheduleCTA label="Start" onClick={() => go("race")} className="!text-white !text-base" />
+            <ScheduleCTA label="Race" onClick={() => go("race")} className="!text-white !text-base" />
           </div>
           <div className="pointer-events-auto">
             <ScheduleCTA label="Free roam" onClick={() => go("free")} className="!text-white !text-base" />
