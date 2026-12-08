@@ -74,11 +74,16 @@ const CHARGE_RATE = 0.5; // boost charge per second of sliding
 // mph, where a lane change should take a couple of seconds, not a blink. It is
 // also why a hard bend at speed needs a lift, a brake or a slide: steering alone
 // cannot cancel its push.
-const LV_BASE = 9.5; // m/s, crawling
-const LV_FALL = 65; // m/s: by this speed the sideways speed has halved
-const lvMax = (v: number) => LV_BASE / (1 + Math.pow(v / LV_FALL, 1.3));
-const LV_RATE = 3.6; // how quickly sideways speed follows the wheel, per second, with grip
-const CORNER_DRAG = 1.8; // m/s^2 of drag per m/s of sideways speed from steering
+const LV_BASE = 13; // m/s, crawling: how quickly an ordinary turn moves the car across the road
+const LV_FALL = 95; // m/s: by this speed the sideways speed has halved
+// while sliding, the sideways speed is the older, calmer curve, so the drift handles exactly as
+// it did; only the ordinary gripping turn got the more responsive one
+const LV_BASE_SLIDE = 9.5;
+const LV_FALL_SLIDE = 65;
+const lvMax = (v: number, d = 0) =>
+  (1 - d) * (LV_BASE / (1 + Math.pow(v / LV_FALL, 1.3))) + d * (LV_BASE_SLIDE / (1 + Math.pow(v / LV_FALL_SLIDE, 1.3)));
+const LV_RATE = 7; // how quickly sideways speed follows the wheel, per second, with grip
+const CORNER_DRAG = 1.1; // m/s^2 of drag per m/s of sideways speed from steering
 const LV_RATE_SLIDE = 1.6; // ...and in a slide, where the car carries more
 const PUSH = 0.2; // sideways speed a bend pushes you out by, per (curvature x speed squared)
 
@@ -90,7 +95,7 @@ const SLIP_K = 40; // spring that swings the nose to the angle you ask for
 const SLIP_C = 8.9; // and its damping: a little under critical (0.7 of 2 x sqrt(K)), so the nose kicks out and settles with a hint of overshoot
 
 // ---- keyboard steering
-const STEER_RAMP = 1.35; // steering builds at this rate while a key is held, per second (full lock in half a second)
+const STEER_RAMP = 3.2; // steering builds at this rate while a key is held, per second (full lock in about a third of a second)
 const STEER_COUNTER = 3.8; // reversing direction is quicker
 const STEER_RETURN = 3.2; // and so is letting go
 
@@ -211,9 +216,9 @@ export function stepCar(
   // lifting off plants the car (less push, more steering), a slide carries it round (much less push)
   const pushGrip = (1 - 0.55 * d) * (1 - 0.25 * lift * (1 - d)) * bankRelief;
   const push = kRoad * car.v * car.v * PUSH * pushGrip;
-  const wheel = Math.sign(car.steer) * Math.pow(steerAbs, 1.7); // fine control near the centre
+  const wheel = Math.sign(car.steer) * Math.pow(steerAbs, 1.2 + 0.5 * d); // a key press responds straight away; in a slide, the finer old feel
   const authority = Math.min(1, car.v / 10) * (1 + 0.25 * lift) * (1 + 0.3 * d); // no sideways crawling when nearly stopped
-  const lvTarget = wheel * lvMax(car.v) * authority;
+  const lvTarget = wheel * lvMax(car.v, d) * authority;
   const lvRate = LV_RATE + (LV_RATE_SLIDE - LV_RATE) * d;
   car.lv += (lvTarget - car.lv) * (1 - Math.exp(-lvRate * dt));
   car.vx = car.lv + push;
