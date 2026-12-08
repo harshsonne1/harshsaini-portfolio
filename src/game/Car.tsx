@@ -223,16 +223,16 @@ function restyle(src: THREE.Material, env: THREE.Texture): THREE.Material {
     return addRim(
       new THREE.MeshPhysicalMaterial({
         map: m.map,
-        color: hdr("#3c1f94", 1.0),
-        metalness: 0.55,
-        roughness: 0.3,
-        clearcoat: 1,
-        clearcoatRoughness: 0.12,
+        color: hdr("#190c42", 1.0),
+        metalness: 0.3,
+        roughness: 0.62,
+        clearcoat: 0.2,
+        clearcoatRoughness: 0.55,
         envMap: env,
-        envMapIntensity: 0.72,
+        envMapIntensity: 0.2,
       }),
       "#ff5fcb",
-      0.4,
+      0.22,
       3.2,
     );
   }
@@ -250,14 +250,14 @@ function restyle(src: THREE.Material, env: THREE.Texture): THREE.Material {
   if (n === "material") {
     // the wheel faces
     return addRim(
-      std({ color: "#cdbcff", metalness: 0.85, roughness: 0.28, envMapIntensity: 1.3 }),
+      std({ color: "#5a4a8c", metalness: 0.5, roughness: 0.6, envMapIntensity: 0.3 }),
       "#ff7ad9",
-      0.5,
+      0.22,
       3,
     );
   }
   if (n.startsWith("Glossy_Black") || n.startsWith("Black_Plastic") || n.startsWith("Leather")) {
-    return addRim(std({ color: "#07030f", metalness: 0.35, roughness: 0.32, envMapIntensity: 1.1 }), "#ff5fcb", 0.45, 3.4);
+    return addRim(std({ color: "#050209", metalness: 0.2, roughness: 0.62, envMapIntensity: 0.4 }), "#ff5fcb", 0.45, 3.4);
   }
   if (n.startsWith("Tire")) return std({ color: "#050308", roughness: 0.85 });
   // metal, carbon fibre and the rest keep their own maps, picking up the reflections
@@ -359,9 +359,9 @@ export function Car() {
     brake.current += (target - brake.current) * (1 - Math.exp(-Math.min(dt, 1 / 20) * (target ? 28 : 9)));
     const b = brake.current;
     // red all the time; braking makes the same red a lot brighter (and it blooms red, not white)
-    tail.emissiveIntensity = 1.1 + b * 4.4;
-    if (glowRef.current) glowRef.current.opacity = b * 0.95;
-    if (spillRef.current) spillRef.current.opacity = b * 0.3;
+    tail.emissiveIntensity = 1.1 + b * 7.5;
+    if (glowRef.current) glowRef.current.opacity = b * 0.14;
+    if (spillRef.current) spillRef.current.opacity = b * 0.03;
   });
 
   return (

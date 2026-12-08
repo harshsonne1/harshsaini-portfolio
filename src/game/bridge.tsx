@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import * as THREE from "three";
 import { WALL_AT } from "./physics";
 import { makeSample, type Track } from "./track";
-import { SEABED_Y } from "./worldgen";
+import { GROUND_DROP, SEABED_Y, cityDrop } from "./worldgen";
 import { addRim } from "./rim";
 
 // The flyover: a deck under the road, low parapets with a glowing top edge, and
@@ -18,7 +18,12 @@ const DECK_HALF = WALL_AT + 3.2;
 export function Bridge({ track }: { track: Track }) {
   const group = useMemo(() => {
     const grp = new THREE.Group();
-    if (track.bridges.length === 0) return grp;
+    if (track.bridges.length === 0 && track.cities.length === 0) return grp;
+    // the flyovers over the sea, and the city stretches, where the road is raised over the streets
+    const ranges: { r: [number, number]; city: boolean }[] = [
+      ...track.bridges.map((r) => ({ r, city: false })),
+      ...track.cities.map((r) => ({ r, city: true })),
+    ];
     const sample = makeSample();
     const m = new THREE.Matrix4();
     const sc = new THREE.Matrix4();
@@ -30,7 +35,7 @@ export function Bridge({ track }: { track: Track }) {
     const deck: THREE.Matrix4[] = [];
     const parapet: THREE.Matrix4[] = [];
     const edge: THREE.Matrix4[] = [];
-    for (const [b0, b1] of track.bridges) for (let s = b0 + 20; s < b1 - 20; s += SEG) {
+    for (const { r: [b0, b1], city } of ranges) for (let s = b0 + (city ? -40 : 20); s < b1 + (city ? 40 : -20); s += SEG) {
       track.sample(s + SEG / 2, sample);
       deck.push(frame(at.copy(sample.p).addScaledVector(sample.n, -1.0), DECK_HALF * 2, 1.8, SEG + 0.5));
       for (const side of [-1, 1]) {
@@ -46,14 +51,16 @@ export function Bridge({ track }: { track: Track }) {
 
     const pillars: THREE.Matrix4[] = [];
     const beams: THREE.Matrix4[] = [];
-    for (const [b0, b1] of track.bridges) for (let s = b0 + 40; s < b1 - 40; s += 30) {
+    for (const { r: [b0, b1], city } of ranges) for (let s = b0 + (city ? -30 : 40); s < b1 + (city ? 30 : -40); s += 30) {
       track.sample(s, sample);
+      // over the sea the pillars go down to the sea bed; over a city, to the ground below
+      const floorY = city ? sample.p.y - GROUND_DROP - cityDrop(sample.p.y, s) : SEABED_Y;
       for (const side of [-1, 1]) {
         const base = at.copy(sample.p).addScaledVector(sample.rb, side * 5.6).addScaledVector(sample.n, -1.9);
-        const h = Math.max(1, base.y - SEABED_Y);
+        const h = Math.max(1, base.y - floorY);
         // cylinders are unit height with the pivot at the base, so scale y to reach the sea bed
         const tall = new THREE.Matrix4().compose(
-          new THREE.Vector3(base.x, SEABED_Y, base.z),
+          new THREE.Vector3(base.x, floorY, base.z),
           new THREE.Quaternion(),
           new THREE.Vector3(1.25, h, 1.25),
         );

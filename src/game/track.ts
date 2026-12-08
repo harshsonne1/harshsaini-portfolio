@@ -220,18 +220,26 @@ export function buildTrack(segments?: Seg[], elevation?: [number, number][]): Tr
   };
   const bridgeAt = rangeAt(layout.bridges, 90, 90);
   setCityZones(layout.cities);
-  // Where the (fixed) sun stands: the compass direction that the road faces for the largest
-  // share of the lap, so the sun is in front of you as often as the layout allows.
+  const cityAt = rangeAt(layout.cities, 120, 60);
+  const tunnelAt = rangeAt(layout.tunnels, 22, 22 * 0.4);
+  // Where the (fixed) sun stands: the compass direction the road faces for the largest share
+  // of the open lap, so the sun is in front of you as often as the layout allows. The city
+  // stretches and the tunnels do not count: there the sun is hidden behind the buildings and
+  // the roof anyway, so they are free to face any way.
   let sunAz = 0;
   {
     let bestScore = -1;
-    for (let k = 0; k < 120; k++) {
-      const az = (k / 120) * Math.PI * 2;
+    for (let k = 0; k < 180; k++) {
+      const az = (k / 180) * Math.PI * 2;
       let score = 0;
       for (let i = 0; i < count; i += 4) {
+        const sAt = i * step;
+        if (cityAt(sAt) > 0.3 || tunnelAt(sAt) > 0.3) continue;
         const h = Math.atan2(tan[i * 3], tan[i * 3 + 2]);
         const d = Math.abs(Math.atan2(Math.sin(h - az), Math.cos(h - az)));
-        if (d < 0.5) score++;
+        // in the frame while within about 35 degrees of the heading; in the middle counts most
+        // the opening straight and first corner count triple: that is where everyone looks first
+        if (d < 0.62) score += (0.4 + 0.6 * (1 - d / 0.62)) * (sAt < 1000 ? 3 : 1);
       }
       if (score > bestScore) {
         bestScore = score;
@@ -239,8 +247,6 @@ export function buildTrack(segments?: Seg[], elevation?: [number, number][]): Tr
       }
     }
   }
-  const cityAt = rangeAt(layout.cities, 120, 60);
-  const tunnelAt = rangeAt(layout.tunnels, 22, 22 * 0.4);
 
   function limitAt() {
     return WALL_CENTRE_LIMIT;

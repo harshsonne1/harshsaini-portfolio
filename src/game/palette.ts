@@ -3,14 +3,14 @@
 export const PALETTE = {
   // sky + haze (fog matches the horizon so distant things melt into it)
   // measured from the reference sky: peach at the horizon, hot pink, magenta, plum, deep violet
-  horizon: "#f2808a",
-  skyMid: "#f04aaa",
-  skyMid2: "#7a2c92",
-  skyTop: "#1b1440",
+  horizon: "#ff9570",
+  skyMid: "#e85aa0",
+  skyMid2: "#6e3090",
+  skyTop: "#2a1a4a",
   sunGlow: "#ff9a52",
-  sunTop: "#fff6e2",
-  sunBottom: "#ffc89a",
-  fog: "#b8467c",
+  sunTop: "#ffffff",
+  sunBottom: "#ffe58a",
+  fog: "#ee6a78",
 
   // water + land
   seaNear: "#321262",
@@ -53,7 +53,7 @@ export const PALETTE = {
 
 /** Where the sun sits, as a unit vector. Fixed in the world. */
 export const SUN_DIR: [number, number, number] = (() => {
-  const v = [0.42, 0.085, -1];
+  const v = [0.42, 0.17, -1];
   const l = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / l, v[1] / l, v[2] / l];
 })();

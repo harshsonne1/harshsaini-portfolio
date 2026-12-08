@@ -9,6 +9,7 @@ import { GROUND_DROP, SEA_Y, mulberry32, shoreWidth, trackBounds } from "./world
 import { prep, profile } from "./geom";
 import { addRim } from "./rim";
 import { chunkedInstances } from "./chunks";
+import { modelsFrom, useBuildings } from "./buildingKit";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const hdr = (hex: string, k: number) => new THREE.Color(hex).multiplyScalar(k);
@@ -144,7 +145,7 @@ export function landmarkSites(track: Track, avoid: number): Site[] {
     if (Math.abs(s - avoid) < 55) continue;
     // the start of the lap is left as it was: the stands and pits, the palms and the road, with
     // no houses or hotels crowding the grid (and none on the run-in to the line either)
-    if (s < 620 || s > track.length - 330) continue;
+    if (s < 1100 || s > track.length - 450) continue;
     const D = shoreWidth(s);
     if (D < 23 || track.bridgeAt(s) > 0.02 || track.tunnelAt(s) > 0.02 || track.cityAt(s) > 0.02) continue;
     // fewer buildings along the open road: wider gaps, and many places are left empty
@@ -340,22 +341,16 @@ function villaNeon() {
 }
 
 export function Landmarks({ track, avoid }: { track: Track; avoid: number }) {
+  const pack = useBuildings();
   const group = useMemo(() => {
     const sites = landmarkSites(track, avoid);
+    const models = modelsFrom(pack);
+    // the tall buildings along the open road are the pack's towers
+    const HOTELS = ["E", "D", "C"].filter((id) => models[id]);
+    const hotelPlaced: Record<string, THREE.Matrix4[]> = {};
     const sample = makeSample();
     const grp = new THREE.Group();
 
-    const facade = facadeTexture();
-    // dark towers with their lights on: the windows are the emissive map, the walls are
-    // nearly black, and the sunset only catches their edges
-    const hotelMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      flatShading: true,
-      roughness: 1,
-      emissive: new THREE.Color(1, 1, 1),
-      emissiveMap: facade,
-      emissiveIntensity: 1.5,
-    });
     const villaMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
     const glass = new THREE.MeshBasicMaterial({
       vertexColors: true,
@@ -366,7 +361,6 @@ export function Landmarks({ track, avoid }: { track: Track; avoid: number }) {
     const neon = new THREE.MeshBasicMaterial({ vertexColors: true, color: hdr("#ffffff", 2.2), toneMapped: false });
     const villas: THREE.Matrix4[] = [];
     const shadows: THREE.Matrix4[] = [];
-    const hotelGeos = [hotelGeometry(14, 13, 11), hotelGeometry(12, 17, 22), hotelGeometry(13, 15, 33)];
     let h = 0;
 
     for (const site of sites) {
@@ -377,23 +371,34 @@ export function Landmarks({ track, avoid }: { track: Track; avoid: number }) {
         return { p, yaw };
       };
       if (site.kind === "hotel") {
-        const { p, yaw } = face(WALL_AT + 3.5 + 7);
-        const m = new THREE.Mesh(hotelGeos[h++ % 3], hotelMat);
-        m.position.set(p.x, p.y - GROUND_DROP, p.z);
-        m.rotation.y = yaw;
-        grp.add(m);
-        shadows.push(groundShadow(p.x, p.y - GROUND_DROP, p.z, yaw, 14, 13));
+        const id = HOTELS[h++ % HOTELS.length];
+        const mod = models[id];
+        const H = 55 + ((h * 37) % 40); // metres
+        const k = H / mod.h;
+        // the whole footprint has to stand on the flat shelf: past its edge the ground drops
+        // to the sea, and a tower there would hang in the air. Slim it to fit the land.
+        const room = shoreWidth(site.s) - 6 - (WALL_AT + 5);
+        const f = Math.min(1, room / (mod.d * k), room / (mod.w * k));
+        if (f < 0.45) continue;
+        const kx = k * f;
+        const { p, yaw } = face(WALL_AT + 5 + (mod.d * kx) / 2);
+        (hotelPlaced[id] ??= []).push(compose(p.x, p.y - GROUND_DROP, p.z, yaw, kx, k, kx));
+        shadows.push(groundShadow(p.x, p.y - GROUND_DROP, p.z, yaw, mod.w * kx, mod.d * kx));
       } else {
+        if (shoreWidth(site.s) < WALL_AT + 3.5 + 11 + 6) continue; // not enough dry land for it
         const { p, yaw } = face(WALL_AT + 3.5 + 5.5);
         villas.push(compose(p.x, p.y - GROUND_DROP, p.z, yaw, 1));
         shadows.push(groundShadow(p.x, p.y - GROUND_DROP, p.z, yaw, 16, 10));
       }
+    }
+    for (const [id, list] of Object.entries(hotelPlaced)) {
+      for (const leaf of models[id].leaves) grp.add(chunkedInstances(leaf.geo, leaf.mat, list));
     }
     grp.add(instanced(villaGeometry(), villaMat, villas));
     grp.add(instanced(villaWindows(), glass, villas));
     grp.add(instanced(villaNeon(), neon, villas));
     grp.add(instanced(new THREE.PlaneGeometry(1, 1), groundShadowMaterial(), shadows));
     return grp;
-  }, [track, avoid]);
+  }, [track, avoid, pack]);
   return <primitive object={group} />;
 }

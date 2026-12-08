@@ -90,7 +90,20 @@ export interface Layout {
   closeDeg: number;
 }
 
-function elevation(frac: number, ELEVATION: [number, number][]) {
+/** Smooth 1-D value noise in -1..1 that repeats every `period` units, so it loops round the lap. */
+function wrapNoise(x: number, period: number, seed: number) {
+  const hash = (i: number) => {
+    const k = ((i % period) + period) % period;
+    const h = Math.sin((k + 1) * 127.1 + seed * 311.7) * 43758.5453;
+    return (h - Math.floor(h)) * 2 - 1;
+  };
+  const i = Math.floor(x);
+  const t = x - i;
+  const e = t * t * (3 - 2 * t);
+  return hash(i) * (1 - e) + hash(i + 1) * e;
+}
+
+function elevation(frac: number, ELEVATION: [number, number][], total = 0) {
   const n = ELEVATION.length;
   const f = ((frac % 1) + 1) % 1;
   let i = 0;
@@ -99,7 +112,20 @@ function elevation(frac: number, ELEVATION: [number, number][]) {
   const b = i === n - 1 ? [1, ELEVATION[0][1]] : ELEVATION[i + 1];
   const t = (f - a[0]) / (b[0] - a[0]);
   const e = (1 - Math.cos(Math.PI * t)) / 2;
-  return a[1] + (b[1] - a[1]) * e;
+  let y = a[1] + (b[1] - a[1]) * e;
+  // Natural, uneven rolling ground on top of the big climbs: long swells of different sizes
+  // that come and go, so some stretches are nearly flat and others rise and fall over crests
+  // you cannot see over. Smooth value noise that wraps round the lap, so it still closes, and
+  // it fades out at the start line so the grid and the launch straight stay as they were.
+  if (total > 0) {
+    const fade = Math.min(1, Math.max(0, (f - 0.045) / 0.05)) * Math.min(1, Math.max(0, (0.975 - f) / 0.03));
+    const big = Math.max(3, Math.round(total / 520));
+    const small = Math.max(5, Math.round(total / 210));
+    const mix = Math.max(3, Math.round(total / 1500));
+    const swell = 0.35 + 0.95 * Math.max(0, wrapNoise(f * mix, mix, 5)) ** 0.8; // how lively this stretch is
+    y += fade * swell * (5.2 * wrapNoise(f * big, big, 1) + 2.0 * wrapNoise(f * small, small, 2));
+  }
+  return y;
 }
 
 export function designLayout(SEGMENTS: Seg[] = BASE_SEGMENTS, ELEVATION: [number, number][] = RACE_ELEVATION): Layout {
@@ -238,7 +264,7 @@ export function designLayout(SEGMENTS: Seg[] = BASE_SEGMENTS, ELEVATION: [number
   const every = 2; // a control point every 2 m: the spline only has to join them up
   const points: [number, number, number][] = [];
   for (let i = 0; i < path.N; i += every) {
-    points.push([path.xs[i], elevation(i / path.N, ELEVATION), path.zs[i]]);
+    points.push([path.xs[i], elevation(i / path.N, ELEVATION, total), path.zs[i]]);
   }
   // where the flyover sits, from the segment lengths (the smoothing barely moves it)
   let acc = 0;

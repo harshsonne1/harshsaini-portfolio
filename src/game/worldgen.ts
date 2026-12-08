@@ -30,6 +30,15 @@ export function shoreWidth(s: number) {
   return c > 0 ? base + (CITY_LAND - base) * c : base;
 }
 
+/** How far the ground falls away below the road in a city stretch: the road is a raised
+ *  highway over the city, and the buildings stand on the ground far below it, so their bases are
+ *  never seen. It is limited so the ground never drops under the sea. */
+export const CITY_DROP = 20;
+export function cityDrop(roadY: number, s: number) {
+  const room = roadY - GROUND_DROP - (SEA_Y + 1.2); // the road's height above the lowest dry ground
+  return Math.max(0, Math.min(CITY_DROP, room)) * cityZoneAt(s);
+}
+
 /** The land width in a city stretch, metres either side of the road centre line. */
 export const CITY_LAND = 64;
 let cityZones: [number, number][] = [];
@@ -126,7 +135,7 @@ export function buildTerrain(track: Track): THREE.BufferGeometry {
         continue;
       }
       const d = Math.sqrt(best);
-      const top = track.pos[bi * 3 + 1] - GROUND_DROP;
+      const top = track.pos[bi * 3 + 1] - GROUND_DROP - cityDrop(track.pos[bi * 3 + 1], bi * track.step);
       const D = shoreWidth(bi * track.step);
       let y = top;
       if (d > D) {

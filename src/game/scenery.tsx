@@ -107,9 +107,9 @@ const SKY_FRAG = /* glsl */ `
     // a hot band hugging the horizon, then magenta, then deep indigo overhead
     // the whole gradient lives in the first ~half of the sky, so it is all in frame:
     // peach, hot pink, magenta, plum, then deep violet near the top of the screen
-    vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.15, h));
-    col = mix(col, uMid2, smoothstep(0.1, 0.27, h));
-    col = mix(col, uTop, smoothstep(0.22, 0.44, h));
+    vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.2, h));
+    col = mix(col, uMid2, smoothstep(0.1, 0.34, h));
+    col = mix(col, uTop, smoothstep(0.24, 0.52, h));
     col += uGlow * pow(1.0 - h, 14.0) * 0.3;
     float sd = max(dot(d, uSun), 0.0);
     col += uGlow * (pow(sd, 6.0) * 0.12 + pow(sd, 28.0) * 0.6);
@@ -118,12 +118,12 @@ const SKY_FRAG = /* glsl */ `
     // stars: a sparse hashed grid, only in the upper sky, fading in as it darkens
     // each star is a small soft dot inside its cell, not a whole hard-edged cell, so
     // stars do not crawl and flicker as the view turns
-    vec3 q = d * 190.0;
+    vec3 q = d * 380.0;
     vec3 cell = floor(q);
     float n = hash3(cell);
     // on the menu there are more stars, right down to the horizon
-    float star = step(mix(0.9962, 0.985, uMenu), n) * smoothstep(0.5, 0.12, length(fract(q) - 0.5)) * smoothstep(mix(0.22, 0.02, uMenu), mix(0.6, 0.3, uMenu), h);
-    col += vec3(1.0, 0.92, 1.0) * star * (0.35 + 0.65 * fract(n * 91.7)) * uStars;
+    float star = step(mix(0.9966, 0.989, uMenu), n) * smoothstep(0.3, 0.1, length(fract(q) - 0.5)) * smoothstep(mix(0.22, 0.02, uMenu), mix(0.6, 0.3, uMenu), h);
+    col += vec3(0.95, 0.88, 1.0) * star * (0.3 + 0.55 * fract(n * 91.7)) * uStars;
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -170,7 +170,7 @@ export function Sky() {
     u.uMid2.value.copy(cols.m2[0]).lerp(cols.m2[1], mood.t);
     u.uTop.value.copy(cols.t[0]).lerp(cols.t[1], mood.t);
     u.uGlow.value.copy(cols.g[0]).lerp(cols.g[1], mood.t);
-    u.uSun.value.set(liveSun[0], liveSun[1] - mood.t * 0.32, liveSun[2]).normalize();
+    u.uSun.value.set(liveSun[0], liveSun[1] - mood.t * 0.04, liveSun[2]).normalize();
     u.uStars.value = 0.45 + 0.55 * mood.t;
     const M = Math.max(menuLook.t, cityLook.t);
     u.uMenu.value = M;
@@ -200,9 +200,9 @@ const SUN_FRAG = /* glsl */ `
     float y = vUv.y;
     // retro slats cut into the lower half, thicker towards the bottom (none on the menu)
     if (y < 0.5 && fract(y * 16.0) < (0.5 - y) * 1.5 * uSlat) discard;
-    vec3 col = mix(uBottom, uTop, smoothstep(0.1, 0.9, y));
+    vec3 col = mix(uBottom, uTop, smoothstep(0.0, 0.5, y));
     // pushed past 1.0 so it blooms into a white-hot disc
-    gl_FragColor = vec4(col * 1.7, 1.0);
+    gl_FragColor = vec4(col * 2.6, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -224,7 +224,7 @@ export function Sun() {
         uniforms: {
           uTop: { value: new THREE.Color(PALETTE.sunTop) },
           uBottom: { value: new THREE.Color(PALETTE.sunBottom) },
-          uSlat: { value: 1 },
+          uSlat: { value: 0 }, // a plain disc: no slats cut into it
         },
       }),
     [],
@@ -252,7 +252,7 @@ export function Sun() {
     m.scale.setScalar(1 + 0.9 * M);
     haloMat.uniforms.uA.value = M;
     m.position
-      .set(liveSun[0], liveSun[1] - mood.t * 0.32, liveSun[2])
+      .set(liveSun[0], liveSun[1] - mood.t * 0.04, liveSun[2])
       .normalize()
       .multiplyScalar(1900)
       .add(camera.position);
@@ -481,7 +481,7 @@ function roadTexture() {
   return t;
 }
 
-const CURB = 0.4; // height of the kerb blocks the neon tube runs along
+const CURB = 0.5; // height of the kerb blocks the neon tube runs along
 
 export function Road({ track }: { track: Track }) {
   const g = useMemo(() => {
@@ -489,16 +489,16 @@ export function Road({ track }: { track: Track }) {
     return {
       road: buildRibbon(track, ROAD_HALF_WIDTH, 0.02),
       verge: buildRibbon(track, WALL_AT + 0.9, -0.03),
-      halo: haloTexture(),
       tarmac: roadTexture(),
-      // a faint spill of light onto the tarmac beside each tube
-      haloL: buildRibbon(track, 1.9, 0.04, -(ROAD_HALF_WIDTH + 0.1)),
-      haloR: buildRibbon(track, 1.9, 0.04, ROAD_HALF_WIDTH + 0.1),
       // thin glowing tube: a hot core inside a slim coloured band
-      bandL: buildRibbon(track, 0.17, CURB + 0.005, -tube),
-      bandR: buildRibbon(track, 0.17, CURB + 0.005, tube),
-      coreL: buildRibbon(track, 0.07, CURB + 0.01, -tube),
-      coreR: buildRibbon(track, 0.07, CURB + 0.01, tube),
+      // a thick orange tube with a hot yellow core, and a broad purple glow on the wall beside it
+      bandL: buildRibbon(track, 0.22, CURB + 0.005, -tube),
+      bandR: buildRibbon(track, 0.22, CURB + 0.005, tube),
+      coreL: buildRibbon(track, 0.09, CURB + 0.01, -tube),
+      coreR: buildRibbon(track, 0.09, CURB + 0.01, tube),
+      // a slim violet border just outside the tube
+      wallL: buildRibbon(track, 0.26, CURB + 0.003, -(tube + 0.5)),
+      wallR: buildRibbon(track, 0.26, CURB + 0.003, tube + 0.5),
     };
   }, [track]);
 
@@ -508,28 +508,21 @@ export function Road({ track }: { track: Track }) {
         <meshBasicMaterial color={PALETTE.verge} />
       </mesh>
       <mesh geometry={g.road}>
-        <meshBasicMaterial map={g.tarmac} />
+        <meshBasicMaterial map={g.tarmac} color="#d4ccd2" />
       </mesh>
-      {[g.haloL, g.haloR].map((m, i) => (
-        <mesh key={i} geometry={m} renderOrder={2}>
-          <meshBasicMaterial
-            map={g.halo}
-            color={hdr("#ff5a9a", 0.62)}
-            blending={THREE.AdditiveBlending}
-            transparent
-            depthWrite={false}
-            toneMapped={false}
-          />
-        </mesh>
-      ))}
       {[g.bandL, g.bandR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={3}>
-          <meshBasicMaterial color={hdr("#ff6a2a", 2.6)} toneMapped={false} />
+          <meshBasicMaterial color={hdr("#ff7a1c", 3.0)} toneMapped={false} />
+        </mesh>
+      ))}
+      {[g.wallL, g.wallR].map((m, i) => (
+        <mesh key={i} geometry={m} renderOrder={2}>
+          <meshBasicMaterial color={hdr("#9a52f2", 1.15)} toneMapped={false} />
         </mesh>
       ))}
       {[g.coreL, g.coreR].map((m, i) => (
         <mesh key={i} geometry={m} renderOrder={4}>
-          <meshBasicMaterial color={hdr("#fff1de", 4.4)} toneMapped={false} />
+          <meshBasicMaterial color={hdr("#ffe9a6", 4.8)} toneMapped={false} />
         </mesh>
       ))}
     </group>
@@ -613,13 +606,13 @@ export function Chevrons({ track }: { track: Track }) {
  *  over and droops at the tip, with a keel down the middle and a pointed end. Drawn
  *  from both sides, so it is solid from any angle. */
 function palmLeaf(len: number, halfWidth: number, droop: number) {
-  const N = 5;
+  const N = 4;
   const v: number[] = [];
   const row = (t: number) => {
     const x = len * t;
     const y = 1.15 * len * 0.22 * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.5) - droop * t * t * len * 0.45;
     const w = halfWidth * Math.pow(Math.sin(Math.PI * (0.12 + 0.88 * t * 0.97)), 0.7) * (t > 0.97 ? 0 : 1);
-    const lift = 0.2 * w; // the keel stands proud of the edges
+    const lift = 0.32 * w; // the keel stands proud of the edges, so each leaf is folded and chunky
     return { x, y, w, lift };
   };
   const tri = (a: number[], b: number[], c: number[]) => {
@@ -643,32 +636,161 @@ function palmLeaf(len: number, halfWidth: number, droop: number) {
   return triangles(v);
 }
 
+/** A gentle wind in the vertex shader, shared by the palms and the grass. The sway is worked
+ *  out in world space (so every tuft and tree leans the same way, whichever way it was turned)
+ *  and brought back into the instance's own space. Amount grows with height above the root,
+ *  and a slow wave travels across the ground so it reads as gusts, not everything at once. */
+function addWind(mat: THREE.Material, key: string, height: number, amount: number, flutter: number) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev.call(mat, shader, renderer);
+    shader.uniforms.uTime = windTime;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        {
+          float h = clamp(position.y / ${height.toFixed(2)}, 0.0, 1.0);
+          float hh = h * h;
+          vec2 at = instanceMatrix[3].xz;
+          float gust = sin(uTime * 0.9 - dot(at, vec2(0.55, 0.35)) * 0.045) * 0.65
+                     + sin(uTime * 1.7 - dot(at, vec2(0.3, 0.6)) * 0.08) * 0.35;
+          vec3 w = vec3(gust * ${amount.toFixed(3)} * hh + 0.4 * ${amount.toFixed(3)} * hh,
+                        0.0,
+                        cos(uTime * 0.7 + at.x * 0.03) * 0.35 * ${amount.toFixed(3)} * hh);
+          // little leaf flutter, from each vertex's own position
+          w.x += sin(uTime * 2.6 + position.x * 3.1 + position.z * 2.3 + at.x * 0.7) * ${flutter.toFixed(3)} * h;
+          w.z += cos(uTime * 2.2 + position.z * 2.7 + position.x * 1.9 + at.y * 0.7) * ${flutter.toFixed(3)} * h;
+          float sc = length(instanceMatrix[0].xyz);
+          transformed += (transpose(mat3(instanceMatrix)) * w) / (sc * sc);
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+/** Surfaces that face the sun light up warm, the rest stay in the dark plum shade: the leaves
+ *  then read as lit from the sunset, with a bright side and a dark side to every frond. */
+function addSunFacing(mat: THREE.Material, key: string, color: string, strength: number) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev.call(mat, shader, renderer);
+    shader.uniforms.uSunLit = { value: new THREE.Color(color) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform vec3 uSunLit;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        #if NUM_DIR_LIGHTS > 0
+        {
+          float facing = max(dot(normalize(normal), directionalLights[0].direction), 0.0);
+          totalEmissiveRadiance += uSunLit * pow(facing, 1.4) * ${strength.toFixed(2)};
+        }
+        #endif`,
+      );
+  };
+  mat.customProgramCacheKey = () => key;
+  return mat;
+}
+
+/** Colours a leaf with a range of shades instead of one flat tone: darker toward the root and
+ *  the edges, lighter and warmer toward the tip and along the middle rib, with a little random
+ *  variation from one facet to the next. Kept dark, so the sun-side lighting still stands out. */
+function shadeLeaf(g: THREE.BufferGeometry, len: number, half: number, hex: string, rnd: () => number) {
+  const pos = g.attributes.position;
+  const base = new THREE.Color(hex);
+  const warm = new THREE.Color("#8a4426");
+  const deep = new THREE.Color("#1e0f26");
+  const col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  // one random shade per triangle, so neighbouring facets differ a little
+  for (let i = 0; i < pos.count; i += 3) {
+    const jit = 0.82 + rnd() * 0.34;
+    for (let k = 0; k < 3; k++) {
+      const t = Math.min(1, Math.max(0, pos.getX(i + k) / len));
+      const edge = Math.min(1, Math.abs(pos.getZ(i + k)) / half);
+      c.copy(deep).lerp(base, 0.35 + 0.65 * t); // root is deep, the body is the leaf's own tone
+      c.lerp(warm, Math.pow(t, 1.5) * (1 - edge) * 0.45); // tips and the rib pick up warm
+      c.multiplyScalar(jit * (1 - 0.25 * edge));
+      col.set([c.r, c.g, c.b], (i + k) * 3);
+    }
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 function palmGeometry() {
   const rnd = mulberry32(7);
-  // a thicker trunk with a gentle lean, and a rounded crown knot where the leaves meet
-  const trunk = new THREE.CylinderGeometry(0.22, 0.42, 7, 6, 5);
-  trunk.translate(0, 3.5, 0);
+  // a tall, slim trunk that bows to one side, with a small knot where the leaves meet
+  const H = 8;
+  const BOW = 1.5;
+  const trunk = new THREE.CylinderGeometry(0.16, 0.32, H, 6, 8);
+  trunk.translate(0, H / 2, 0);
   const pos = trunk.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    const t = pos.getY(i) / 7;
-    pos.setX(i, pos.getX(i) + t * t * 1.3);
+    const t = pos.getY(i) / H;
+    pos.setX(i, pos.getX(i) + t * t * BOW);
   }
-  const parts: THREE.BufferGeometry[] = [prep(trunk, PALETTE.palmTrunk)];
-  const knot = new THREE.IcosahedronGeometry(0.62, 0);
+  const parts: THREE.BufferGeometry[] = [prep(trunk, "#b03a5e")]; // a warm, dark pink-red trunk
+  const top = [BOW, H - 0.05, 0];
+  const knot = new THREE.IcosahedronGeometry(0.75, 0);
   knot.scale(1, 0.8, 1);
-  knot.translate(1.3, 7.05, 0);
+  knot.translate(top[0], top[1] + 0.1, 0);
   parts.push(prep(knot, "#3a1426"));
-  // the leaves alternate warm red-brown with near-black plum, which is what gives the
-  // crown its chunky, shaded look once the sun hits it
-  const tones = ["#6a2a26", "#2a1a30", "#5a2024", "#38203a"];
-  const COUNT = 11;
-  for (let i = 0; i < COUNT; i++) {
-    const high = i % 3 === 0; // a few leaves stand up, the rest arch out and hang
-    const f = palmLeaf(3.0 + rnd() * 0.6, 1.5 + rnd() * 0.35, high ? 1.2 : 2.3 + rnd() * 0.8);
-    f.rotateZ(high ? 0.75 + rnd() * 0.3 : 0.12 + rnd() * 0.25);
-    f.rotateY((i / COUNT) * Math.PI * 2 + rnd() * 0.4);
-    f.translate(1.3, 7.05, 0);
-    parts.push(paint(f, tones[i % tones.length]));
+  // a full crown of long, narrow leaves, nearly black in the shade and red-brown where the
+  // sun catches them; most arch out and hang, a few stand up in the middle
+  const tones = ["#7a3028", "#3a2036", "#682428", "#46263e", "#32182c", "#5c2a1e", "#4a1e30", "#6e3a26"];
+  // three layers of fronds, so the crown is full of branches: a tuft standing up in the
+  // middle, a ring that arches out, and an outer ring that droops
+  const layers = [
+    { n: 5, len: 2.3, w: 1.2, droop: 0.9, tilt: 1.0, tiltVar: 0.25 }, // upright, in the middle
+    { n: 7, len: 3.0, w: 1.5, droop: 1.5, tilt: 0.5, tiltVar: 0.2 }, // arching
+    { n: 8, len: 3.2, w: 1.35, droop: 2.5, tilt: 0.12, tiltVar: 0.2 }, // drooping
+  ];
+  let idx = 0;
+  for (const L of layers) {
+    for (let i = 0; i < L.n; i++) {
+      const len = L.len * (0.88 + rnd() * 0.25);
+      const wid = L.w * (0.85 + rnd() * 0.3);
+      const f = palmLeaf(len, wid, L.droop * (0.85 + rnd() * 0.3));
+      shadeLeaf(f, len, wid, tones[idx % tones.length], rnd); // shaded before it is bent into place
+      f.rotateZ(L.tilt + (rnd() - 0.5) * L.tiltVar);
+      f.rotateY((i / L.n) * Math.PI * 2 + rnd() * 0.5 + idx * 0.37);
+      f.translate(top[0], top[1], 0);
+      idx++;
+      parts.push(f);
+    }
+  }
+  return mergeGeometries(parts, false)!;
+}
+
+/** A tuft of low-poly grass: a handful of three-sided blades leaning out from one spot,
+ *  dark at the root and lighter at the tip. */
+function grassGeometry() {
+  const rnd = mulberry32(31);
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 7; i++) {
+    const h = 0.3 + rnd() * 0.22;
+    const blade = new THREE.ConeGeometry(0.12 + rnd() * 0.05, h, 3, 1, true);
+    blade.translate(0, h / 2, 0);
+    blade.rotateZ((rnd() - 0.5) * 0.45);
+    blade.rotateX((rnd() - 0.5) * 0.45);
+    blade.rotateY(rnd() * 6.28);
+    blade.translate((rnd() - 0.5) * 0.8, 0, (rnd() - 0.5) * 0.8);
+    // darker at the base, lighter toward the tip
+    const pos = blade.attributes.position;
+    const col = new Float32Array(pos.count * 3);
+    const lo = new THREE.Color("#2a1448");
+    const hi = new THREE.Color("#8a4cb0");
+    const c = new THREE.Color();
+    for (let k = 0; k < pos.count; k++) {
+      c.copy(lo).lerp(hi, Math.min(1, Math.max(0, pos.getY(k) / 0.5)));
+      col.set([c.r, c.g, c.b], k * 3);
+    }
+    blade.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    parts.push(blade.toNonIndexed());
   }
   return mergeGeometries(parts, false)!;
 }
@@ -751,13 +873,10 @@ function palmPalette() {
   return t;
 }
 
-useGLTF.preload("/models/palm.glb");
-
 /** Shared clock for the wind sway. */
 const windTime = { value: 0 };
 
 export function Roadside({ track, menu = false }: { track: Track; menu?: boolean }) {
-  const palm = useGLTF("/models/palm.glb");
   const group = useMemo(() => {
     const rnd = mulberry32(1337);
     const sample = makeSample();
@@ -786,13 +905,51 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
           const p = sample.p.clone().addScaledVector(sample.r, side * off);
           // every palm is a little different: taller or squatter, wider or narrower in the
           // crown, leaning one way or another, and a slightly different colour
-          const sc = 2.0 + rnd() * 1.2;
+          const sc = 0.9 + rnd() * 0.5;
           const tall = 0.78 + rnd() * 0.6;
           const wide = 0.82 + rnd() * 0.42;
           palms.push(composeLean(p.x, p.y - GROUND_DROP, p.z, rnd() * 6.28, (rnd() - 0.3) * 0.2, sc * wide, sc * tall));
           palmCols.push(new THREE.Color(0.8 + rnd() * 0.25, 0.72 + rnd() * 0.3, 0.7 + rnd() * 0.25));
         }
       }
+    }
+
+    // low-poly grass tufts across the dry land beside the road, so the stretches with no
+    // buildings do not read as bare ground
+    {
+      const grng = mulberry32(4242);
+      const tufts: THREE.Matrix4[] = [];
+      const tuftCols: THREE.Color[] = [];
+      for (let s = 8; s < track.length - 8; s += 1.1 + grng() * 0.5) {
+        if (near(s) || track.bridgeAt(s) > 0.02 || track.tunnelAt(s) > 0.02 || track.cityAt(s) > 0.02) continue;
+        const D = shoreWidth(s);
+        if (D < WALL_AT + 6) continue;
+        track.sample(s, sample);
+        for (const side of [-1, 1]) {
+          const n = 14;
+          for (let k = 0; k < n; k++) {
+            const off = WALL_AT + 2 + grng() * Math.max(0.5, D - WALL_AT - 5);
+            const p = sample.p.clone().addScaledVector(sample.r, side * off);
+            const sc = 0.8 + grng() * 0.7;
+            tufts.push(compose(p.x, p.y - GROUND_DROP, p.z, grng() * 6.28, sc));
+            const j = 0.75 + grng() * 0.5;
+            tuftCols.push(new THREE.Color(j, j * (0.9 + grng() * 0.2), j));
+          }
+        }
+      }
+      // small cells, so the far ones can be switched off: the grass is only worth drawing
+      // within a few hundred metres, and there is a lot of it
+      const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, side: THREE.DoubleSide });
+      addWind(grassMat, "grass-wind-v1", 0.5, 0.2, 0.045); // grass bends and ripples in the wind
+      const grass = chunkedInstances(
+        grassGeometry(),
+        grassMat,
+        tufts,
+        tuftCols,
+        90,
+      );
+      grp.add(grass);
+      grp.userData.grass = grass;
     }
 
     // huts cluster where the land is wide enough
@@ -811,67 +968,20 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
       winCols.push(hdr(rnd() < 0.7 ? PALETTE.windowWarm : PALETTE.windowPink, 1.9));
     }
 
-    // The palm is the supplied coconut-palm model (trunk, crown, leaves, stems, coconuts).
-    // Its materials are ordinary standard materials, so the sun, the sky light and the
-    // ambient light fall on it exactly as they do on the rest of the world; each one also
-    // gets the warm rim light, a faint glow so it never goes fully black, a slight dusk tint,
-    // and a slow, low sway as if a breeze is blowing.
-    const TINT: Record<string, string> = {
-      palm02: "#8c6c80", // the bark
-      "palm top": "#8c6c80",
-      palm_top: "#8c6c80",
-      coconut_palm_leaf: "#80706a", // the leaves
-      frond_stem: "#8c7c68",
-      coconut_2: "#8c6c58",
-    };
+    // The earlier palm: a thick leaning trunk with a crown of broad, folded leaves in
+    // alternating red-brown and plum, flat shaded so the sun and the sky light shape it.
     const keep: THREE.Object3D[] = [];
-    palm.scene.traverse((o) => {
-      const src = o as THREE.Mesh;
-      if (!src.isMesh) return;
-      const base = src.material as THREE.MeshStandardMaterial;
-      if (base.name === "coconut_2") return; // the coconuts are tiny at any distance: skip them
-      const mat = addRim(
-        new THREE.MeshStandardMaterial({
-          map: base.map,
-          emissiveMap: base.map,
-          emissive: new THREE.Color(1, 1, 1),
-          emissiveIntensity: 0.015,
-          color: new THREE.Color(TINT[base.name] ?? "#d8c0c8"),
-          alphaTest: base.alphaTest > 0 ? base.alphaTest : 0,
-          // leaf edges are smoothed by the multisampling, so they do not crawl and sparkle
-          alphaToCoverage: base.alphaTest > 0,
-          side: THREE.DoubleSide,
-          roughness: 1,
-          metalness: 0,
-        }),
-        "#ff6a38",
-        0.2,
-        3.5,
-      );
-      const rimCompile = mat.onBeforeCompile;
-      mat.onBeforeCompile = (shader, renderer) => {
-        rimCompile.call(mat, shader, renderer);
-        shader.uniforms.uTime = windTime;
-        shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", "#include <common>\nuniform float uTime;")
-          .replace(
-            "#include <begin_vertex>",
-            `#include <begin_vertex>
-            {
-              float h = clamp(position.y / 3.4, 0.0, 1.0);
-              float hh = h * h;
-              float ph = uTime * 0.85 + instanceMatrix[3].x * 0.021 + instanceMatrix[3].z * 0.034;
-              transformed.x += sin(ph) * 0.07 * hh + sin(ph * 2.3 + position.z * 1.7) * 0.02 * hh;
-              transformed.z += cos(ph * 0.8) * 0.05 * hh;
-              transformed.y += sin(ph * 1.9 + position.x * 2.0) * 0.015 * h;
-            }`,
-          );
-      };
-      mat.customProgramCacheKey = () => `palm-wind-${base.name}`;
-      const mesh = instanced(src.geometry, mat, palms, palmCols);
-      keep.push(mesh); // the main menu shows the palms and nothing else built
-      grp.add(mesh);
-    });
+    const palmMat = addRim(
+      new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, side: THREE.DoubleSide }),
+      "#ff6a38",
+      0.2,
+      3.5,
+    );
+    addWind(palmMat, "palm-wind-v3", 8.6, 0.55, 0.16); // the crowns sway very gently
+    addSunFacing(palmMat, "palm-wind-sun-v1", "#ff7a3a", 0.55); // the sun-side of every leaf glows warm
+    const palmMesh = instanced(palmGeometry(), palmMat, palms, palmCols);
+    keep.push(palmMesh); // the main menu shows the palms and nothing else built
+    grp.add(palmMesh);
     grp.userData.keep = keep;
 
     const hutMat = new THREE.MeshStandardMaterial({
@@ -928,10 +1038,23 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
       grp.add(crown);
     }
     return grp;
-  }, [track, palm]);
+  }, [track]);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     windTime.value = clock.elapsedTime;
+    // draw distance for the grass: only the cells near the camera are drawn
+    const grass = group.userData.grass as THREE.Group | undefined;
+    if (grass) {
+      const cp = camera.position;
+      for (const ch of grass.children) {
+        const bs = (ch as THREE.InstancedMesh).boundingSphere;
+        if (!bs) continue;
+        const dx = bs.center.x - cp.x;
+        const dz = bs.center.z - cp.z;
+        const r = 300 + bs.radius;
+        ch.visible = dx * dx + dz * dz < r * r;
+      }
+    }
   });
 
   // on the main menu only the palms stay: no huts, towers or buildings
@@ -1100,6 +1223,88 @@ export function Boats({ track }: { track: Track }) {
   );
 }
 
+// ---------------------------------------------------------------- birds
+
+/** A few small flocks of birds, very far off and high in the sky, drifting slowly across it.
+ *  Each bird is two flat triangles for wings that flap, in a dark low-poly silhouette. Their
+ *  positions are worked out from the camera every frame, so they stay as far away as the
+ *  mountains no matter how far the car drives. */
+export function Birds() {
+  const flocks = useMemo(() => {
+    const rnd = mulberry32(808);
+    const wing = new THREE.BufferGeometry();
+    // a wing out along +x, a slim triangle that is wider at the shoulder
+    wing.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0.32, 0, 0, -0.32, 1.1, 0, -0.1], 3));
+    wing.computeVertexNormals();
+    const mat = new THREE.MeshBasicMaterial({ color: "#3a1a40", side: THREE.DoubleSide, fog: false, toneMapped: false });
+    const out: {
+      g: THREE.Group;
+      az: number;
+      el: number;
+      speed: number;
+      dist: number;
+      wings: { l: THREE.Mesh; r: THREE.Mesh; ph: number }[];
+    }[] = [];
+    const FL = 4;
+    for (let f = 0; f < FL; f++) {
+      const g = new THREE.Group();
+      const n = 4 + Math.floor(rnd() * 4);
+      const wings: { l: THREE.Mesh; r: THREE.Mesh; ph: number }[] = [];
+      for (let i = 0; i < n; i++) {
+        const b = new THREE.Group();
+        const l = new THREE.Mesh(wing, mat);
+        const r = new THREE.Mesh(wing, mat);
+        r.scale.x = -1;
+        b.add(l, r);
+        // a loose V behind the leader
+        const row = Math.ceil(i / 2);
+        const side = i % 2 === 0 ? 1 : -1;
+        b.position.set(side * row * 34, (rnd() - 0.5) * 8, row * 24);
+        b.scale.setScalar(15 + rnd() * 6);
+        g.add(b);
+        wings.push({ l, r, ph: rnd() * 6.28 });
+      }
+      out.push({
+        g,
+        az: (f / FL) * Math.PI * 2 + rnd() * 0.5,
+        el: 0.1 + rnd() * 0.2,
+        speed: (rnd() < 0.5 ? -1 : 1) * (0.006 + rnd() * 0.008),
+        dist: 1500 + rnd() * 500,
+        wings,
+      });
+    }
+    return out;
+  }, []);
+
+  useFrame(({ clock, camera }) => {
+    const t = clock.elapsedTime;
+    for (const f of flocks) {
+      const az = f.az + t * f.speed;
+      const ce = Math.cos(f.el);
+      f.g.position.set(
+        camera.position.x + Math.sin(az) * ce * f.dist,
+        camera.position.y + Math.sin(f.el) * f.dist + Math.sin(t * 0.3 + f.az) * 6,
+        camera.position.z + Math.cos(az) * ce * f.dist,
+      );
+      // fly along the direction of drift, wings across it
+      f.g.rotation.y = az + (f.speed > 0 ? Math.PI : 0);
+      for (const w of f.wings) {
+        const flap = Math.sin(t * 5.5 + w.ph) * 0.55;
+        w.l.rotation.z = flap;
+        w.r.rotation.z = -flap;
+      }
+    }
+  });
+
+  return (
+    <>
+      {flocks.map((f, i) => (
+        <primitive key={i} object={f.g} />
+      ))}
+    </>
+  );
+}
+
 // ------------------------------------------------------ start / finish line
 
 function checkerTexture() {
@@ -1201,6 +1406,7 @@ export function Scenery({ track, menu = false }: { track: Track; menu?: boolean 
       </group>
       <group visible={!menu}>
         <Balloons track={track} />
+        <Birds />
         <Boats track={track} />
         <Gantry track={track} />
         <Bridge track={track} />

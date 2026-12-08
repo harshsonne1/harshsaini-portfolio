@@ -7,6 +7,7 @@ import {
   Bloom,
   ChromaticAberration,
   EffectComposer,
+  HueSaturation,
   Noise,
   Vignette,
 } from "@react-three/postprocessing";
@@ -96,9 +97,8 @@ function World({
 }) {
   const carRef = useRef<THREE.Group>(null);
   const shadowRef = useRef<THREE.Group>(null);
-  const shadowWide = useMemo(() => softShadowMaterial(0.9, 2.2), []);
-  const shadowCore = useMemo(() => softShadowMaterial(1, 1.3), []);
-  const shadowDeep = useMemo(() => softShadowMaterial(1, 1.0), []);
+  const shadowCast = useMemo(() => castShadowMaterial(), []);
+  const shadowCastRef = useRef<THREE.Mesh>(null);
   const car = useRef<CarState>(makeCar(START_S));
   const sample = useMemo(makeSample, []);
   const ahead = useMemo(makeSample, []);
@@ -292,7 +292,7 @@ function World({
     // time of day follows lap progress
     // (on the free-roam map the light swings slowly from sunset to dusk and back, lap after lap)
     mood.t =
-      mode === "free" ? 0.5 - 0.5 * Math.cos((c.dist / track.length) * Math.PI * 2) : smoothstep(0.02, 0.85, c.dist / track.length);
+      mode === "free" ? 0.5 - 0.5 * Math.cos((c.dist / track.length) * Math.PI * 2) : smoothstep(0.02, 0.85, c.dist / track.length) * 0.3; // the lap stays a rich sunset: it only deepens a little
 
     // ---- place the car on the road
     track.sample(c.s, sample);
@@ -333,6 +333,20 @@ function World({
       sh.position.copy(tmp.pos).addScaledVector(sample.n, 0.04);
       sh.up.copy(sample.n);
       sh.lookAt(tmp.pos.x + tmp.fwd.x, tmp.pos.y + tmp.fwd.y, tmp.pos.z + tmp.fwd.z);
+      // thrown away from the sun: the sun is fixed in the world, so work out which way that is
+      // in the car's own frame (x to its left, z forward) and slide the shadow that way
+      const sm = shadowCastRef.current;
+      if (sm) {
+        const sx = liveSun[0];
+        const sz = liveSun[2];
+        const sl = Math.hypot(sx, sz) || 1;
+        const ax = -sx / sl;
+        const az = -sz / sl;
+        const left = carFx.axis;
+        const lx = ax * left.x + az * left.z;
+        const lz = ax * tmp.fwd.x + az * tmp.fwd.z;
+        sm.position.set(lx * 0.5, 0.09, -lz * 0.5);
+      }
     }
     const g = carRef.current;
     if (g) {
@@ -566,7 +580,7 @@ function World({
       <fog
         ref={(fg) => void (lights.current.fog = fg)}
         attach="fog"
-        args={[PALETTE.fog, 160, 2700]}
+        args={[PALETTE.fog, 650, 5200]}
       />
       <ambientLight
         ref={(l) => void (lights.current.ambient = l)}
@@ -592,15 +606,9 @@ function World({
       {/* a soft shadow that lies flat on the road under the car: it follows the road, not
           the body, so it never tilts when the car leans */}
       <group ref={shadowRef}>
-        {/* a wide soft falloff, and a tighter darker core right under the body */}
-        <mesh rotation-x={-Math.PI / 2} position={[0, 0.08, 0]} renderOrder={1} material={shadowWide}>
-          <planeGeometry args={[6.4, 9.6]} />
-        </mesh>
-        <mesh rotation-x={-Math.PI / 2} position={[0, 0.09, 0]} renderOrder={1} material={shadowCore}>
-          <planeGeometry args={[3.4, 6.2]} />
-        </mesh>
-        <mesh rotation-x={-Math.PI / 2} position={[0, 0.1, 0]} renderOrder={1} material={shadowDeep}>
-          <planeGeometry args={[2.6, 5.2]} />
+        {/* the car's shadow: a car-shaped patch on the road, thrown away from the sun */}
+        <mesh ref={shadowCastRef} rotation-x={-Math.PI / 2} position={[0, 0.09, 0]} renderOrder={1} material={shadowCast}>
+          <planeGeometry args={[4, 7]} />
         </mesh>
       </group>
       <group ref={carRef}>
@@ -612,11 +620,12 @@ function World({
         <primitive object={radialBlur} dispose={null} />
         <Bloom
           mipmapBlur
-          intensity={menu ? 0.5 : 1.2}
-          radius={0.8}
+          intensity={menu ? 0.5 : 0.95}
+          radius={0.6}
           luminanceThreshold={0.9}
           luminanceSmoothing={0.2}
         />
+        <HueSaturation saturation={menu ? 0 : 0.04} />
         <ChromaticAberration offset={caOffset} radialModulation={false} modulationOffset={0} />
         <Vignette eskil={false} offset={menu ? 0.02 : 0.2} darkness={menu ? 1.0 : 0.9} />
         {menu ? <Noise opacity={0.16} /> : <></>}
@@ -678,6 +687,27 @@ function Flag() {
 /** A very soft dark pool, drawn by a tiny shader instead of a texture: the darkness is
  *  densest in the middle and falls away smoothly to nothing, so there is no ring or
  *  edge anywhere. Higher falloff means a tighter pool. */
+/** The car's shadow: a rounded patch the shape of the car's footprint with a short soft edge,
+ *  darkest in the middle, like a shadow thrown on the ground and not a round blob. */
+function castShadowMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * vec2(4.0, 7.0);       // metres across and along the plane
+        vec2 q = abs(p) - vec2(0.7, 1.7);              // a little smaller than the car, so it sits under it
+        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.55; // rounded box
+        float a = 1.0 - smoothstep(-0.55, 1.0, d);     // a long, soft falloff: no visible edge
+        gl_FragColor = vec4(0.0, 0.0, 0.0, a * a * 0.5);
+      }`,
+  });
+}
+
 function softShadowMaterial(opacity: number, falloff: number) {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -691,7 +721,7 @@ function softShadowMaterial(opacity: number, falloff: number) {
       void main() {
         vec2 p = (vUv - 0.5) * 2.0;
         float d2 = dot(p, p);
-        float a = exp(-uFalloff * d2) * (1.0 - smoothstep(0.55, 1.0, d2));
+        float a = exp(-uFalloff * d2) * (1.0 - smoothstep(0.05, 0.95, d2)); // fades to nothing well before the edge: no hard rim
         gl_FragColor = vec4(0.0, 0.0, 0.0, a * uOpacity);
       }`,
   });
@@ -703,6 +733,7 @@ export default function Game() {
   const [switching, setSwitching] = useState(false);
   // quality follows the frame rate: if it falls, the resolution and the edge smoothing come down
   const [lowQ, setLowQ] = useState(false);
+  const [res, setRes] = useState(1.5); // render scale: eases down when frames get slow, back up when they recover
   // the result of a finished race: the time, and the best so far
   const [result, setResult] = useState<{ time: number; best: number; isBest: boolean } | null>(null);
   const finish = (time: number) => {
@@ -780,11 +811,16 @@ export default function Game() {
       className={`${hudFont.className} fixed inset-0 select-none overflow-hidden bg-[#1c0a4e] text-white`}
     >
       <Canvas
-        dpr={lowQ ? [1, 1] : [1, 1.5]}
+        dpr={lowQ ? Math.min(1, res) : res}
         camera={{ fov: 55, near: 1.5, far: 6000, position: [0, 4, 10] }}
         gl={{ antialias: false, toneMapping: THREE.NoToneMapping }}
       >
-        <PerformanceMonitor onDecline={() => setLowQ(true)} onIncline={() => setLowQ(false)} flipflops={3} />
+        <PerformanceMonitor
+          onChange={({ factor }) => setRes(Math.round((0.75 + 0.75 * factor) * 20) / 20)}
+          onDecline={() => setLowQ(true)}
+          onIncline={() => setLowQ(false)}
+          flipflops={3}
+        />
         <World
           key={mode}
           mode={mode}

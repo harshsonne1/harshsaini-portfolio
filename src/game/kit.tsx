@@ -127,18 +127,15 @@ function makeStyler() {
       const k = `kerb:${piece}`;
       const have = cache.get(k);
       if (have) return have;
-      const m = addRim(
-        new THREE.MeshStandardMaterial({
-          flatShading: true,
-          roughness: 0.9,
-          color: piece === "barrierRed" ? "#2b1340" : "#341a4c",
-          emissive: "#1a0a2a",
-          emissiveIntensity: 0.5,
-        }),
-        "#ff7ab0",
-        0.35,
-        3,
-      );
+      // a glowing lavender wall along the road, like the reference: the neon runs on its inner
+      // edge and the wall itself is a soft purple, lit from within
+      const m = new THREE.MeshStandardMaterial({
+        flatShading: true,
+        roughness: 1,
+        color: piece === "barrierRed" ? "#6a38b0" : "#7240b8",
+        emissive: "#4a2288",
+        emissiveIntensity: 0.55,
+      });
       cache.set(k, m);
       return m;
     }
@@ -229,7 +226,7 @@ export function KitDressing({ track, gantryS }: { track: Track; gantryS: number 
           // the blocks follow the banked road surface: along the tangent, up the
           // surface normal, across the tilted right vector
           const p = sample.p.clone().addScaledVector(sample.rb, lat);
-          const mx = placeFrame(p, sample.t, sample.n, sample.rb, bl / sz.x, 0.4 / sz.y, (CURB_W - 0.04) / sz.z);
+          const mx = placeFrame(p, sample.t, sample.n, sample.rb, bl / sz.x, 0.5 / sz.y, (CURB_W - 0.04) / sz.z);
           (i % 2 === 0 ? red : white).push(mx);
         }
       }
@@ -283,46 +280,15 @@ export function KitDressing({ track, gantryS }: { track: Track; gantryS: number 
       }
       const glow = new THREE.InstancedMesh(
         new THREE.BoxGeometry(1, 1, 1),
-        new THREE.MeshBasicMaterial({ color: hdr("#ffb25a", 3.6), toneMapped: false }),
+        new THREE.MeshBasicMaterial({ color: hdr("#ffa040", 3.0), toneMapped: false }),
         Math.max(1, strips.length),
       );
       glow.count = strips.length;
       strips.forEach((mx, i) => glow.setMatrixAt(i, mx));
       glow.frustumCulled = false;
       grp.add(glow);
-      // a soft halo around each lamp: a camera-facing glow point, so the light seems to
-      // spill into the air rather than sit on the arm as a bare bar
-      const halo = new THREE.BufferGeometry();
-      const hp = new Float32Array(strips.length * 3);
-      const hv = new THREE.Vector3();
-      strips.forEach((mx, i) => {
-        hv.setFromMatrixPosition(mx);
-        hp.set([hv.x, hv.y - 0.1, hv.z], i * 3);
-      });
-      halo.setAttribute("position", new THREE.BufferAttribute(hp, 3));
-      const hc = document.createElement("canvas");
-      hc.width = hc.height = 128;
-      const hg = hc.getContext("2d")!;
-      const grad = hg.createRadialGradient(64, 64, 0, 64, 64, 64);
-      grad.addColorStop(0, "rgba(255,200,120,1)");
-      grad.addColorStop(0.25, "rgba(255,150,80,0.55)");
-      grad.addColorStop(0.6, "rgba(255,90,140,0.14)");
-      grad.addColorStop(1, "rgba(255,80,160,0)");
-      hg.fillStyle = grad;
-      hg.fillRect(0, 0, 128, 128);
-      const haloMat = new THREE.PointsMaterial({
-        map: new THREE.CanvasTexture(hc),
-        size: 26,
-        sizeAttenuation: true,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        toneMapped: false,
-        opacity: 0.8,
-      });
-      const haloPts = new THREE.Points(halo, haloMat);
-      haloPts.frustumCulled = false;
-      grp.add(haloPts);
+      // no halo around the lamps: the light is the thin strip itself, with only the tight
+      // bloom the post-processing gives it
     }
 
     // ---- billboards with our own art, facing oncoming traffic

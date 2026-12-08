@@ -43,6 +43,7 @@ export interface CarState {
   hit: number; // 0..1, how hard the car is hitting or scraping a wall (shake, sound, sparks)
   bump: number; // counts wall impacts, for one-shot effects
   wallSide: number; // -1 / +1: which wall was last touched
+  steerHold: number; // seconds the same steering key has been held
   back: number; // seconds left of easing back toward the middle after a wall touch
   charge: number; // 0..1 slide boost charge
   boost: number; // seconds of boost left
@@ -82,14 +83,14 @@ const LV_RATE_SLIDE = 1.6; // ...and in a slide, where the car carries more
 const PUSH = 0.2; // sideways speed a bend pushes you out by, per (curvature x speed squared)
 
 // ---- the slide
-const SLIDE_SPEED = 15; // slowest speed a slide can be asked for, m/s (about 33 mph)
-const POWER_SLIDE_SPEED = 26; // gas on and the wheel hard over starts a slide above this, m/s (about 58 mph)
+const SLIDE_SPEED = 18; // slowest speed a slide can be asked for, m/s (about 33 mph)
+const POWER_SLIDE_SPEED = 44; // gas on and the wheel hard over starts a slide above this, m/s (about 58 mph)
 const SLIP_MAX = 0.62; // the nose never gets more than this far off the direction of travel, rad
 const SLIP_K = 40; // spring that swings the nose to the angle you ask for
 const SLIP_C = 8.9; // and its damping: a little under critical (0.7 of 2 x sqrt(K)), so the nose kicks out and settles with a hint of overshoot
 
 // ---- keyboard steering
-const STEER_RAMP = 1.6; // steering builds at this rate while a key is held, per second (full lock in half a second)
+const STEER_RAMP = 1.35; // steering builds at this rate while a key is held, per second (full lock in half a second)
 const STEER_COUNTER = 3.8; // reversing direction is quicker
 const STEER_RETURN = 3.2; // and so is letting go
 
@@ -123,6 +124,7 @@ export function makeCar(startS = 0): CarState {
     bump: 0,
     wallSide: 1,
     back: 0,
+    steerHold: 0,
     charge: 0,
     boost: 0,
     delta: 0,
@@ -155,7 +157,12 @@ export function stepCar(
   // ---- steering input: builds while a key is held, so a tap nudges and a hold is full lock
   const key = canDrive ? (input.right ? 1 : 0) - (input.left ? 1 : 0) : 0;
   const axis = canDrive && input.axis !== undefined ? clamp(input.axis, -1, 1) : null;
-  const target = axis !== null ? axis : key;
+  // a held key builds up to nearly full lock quickly, and only reaches full lock if it is held
+  // on for another second or so: so an ordinary turn never goes hard over by accident
+  car.steerHold = key !== 0 && key === Math.sign(car.steerHold || key) ? Math.abs(car.steerHold) + dt : 0;
+  if (key !== 0) car.steerHold = Math.abs(car.steerHold) * key;
+  const hold = clamp((Math.abs(car.steerHold) - 0.6) / 1.0, 0, 1);
+  const target = axis !== null ? axis : key * (0.88 + 0.12 * hold);
   const held = axis !== null ? Math.abs(axis) > 0.05 : key !== 0;
   const sp = clamp(car.v / MAX_SPEED, 0, 1);
   let rate = STEER_RETURN;
@@ -170,12 +177,14 @@ export function stepCar(
   // ---- the slide: asked for with the pedals and the wheel, held with the wheel
   // Only two things ask for one, so a plain turn with the gas on always grips.
   // A hard turn held at speed also breaks the tail away, with the gas on.
-  const hard = steerAbs > 0.85 && car.v > POWER_SLIDE_SPEED;
-  car.holdT = hard ? Math.min(0.3, car.holdT + dt) : Math.max(0, car.holdT - 3 * dt);
+  // (a plain turn, even with the key held down, grips: the tail only breaks away when the wheel
+  // is held right over for a good half second, at real speed)
+  const hard = steerAbs > 0.96 && car.v > POWER_SLIDE_SPEED;
+  car.holdT = hard ? Math.min(0.7, car.holdT + dt) : Math.max(0, car.holdT - 3 * dt);
   const asked = Math.max(
     lift * sstep(0.4, 0.65, steerAbs), // off the gas, on the wheel
     car.brk * sstep(0.3, 0.5, steerAbs), // braking into the turn
-    (car.holdT / 0.3) * sstep(POWER_SLIDE_SPEED - 4, POWER_SLIDE_SPEED + 4, car.v), // gas on, wheel hard over
+    (car.holdT / 0.7) * sstep(POWER_SLIDE_SPEED - 4, POWER_SLIDE_SPEED + 4, car.v), // gas on, wheel hard over
   );
   // the slide's side is set as it starts, from the way the wheel is turned
   if (car.drift < 0.12 && steerAbs > 0.15) car.driftDir = Math.sign(car.steer);
@@ -191,7 +200,7 @@ export function stepCar(
   car.drift += (slideTarget - car.drift) * (1 - Math.exp(-slideRate * dt));
   const d = car.drift;
   // the moment a slide breaks away the tail kicks out: a quick shove on the nose angle
-  if (prevDrift < 0.3 && d >= 0.3) car.slipV += car.driftDir * 1.3 * Math.min(1, car.v / 25);
+  if (prevDrift < 0.3 && d >= 0.3) car.slipV += car.driftDir * 0.8 * Math.min(1, car.v / 25);
 
   const boosting = car.boost > 0;
   if (boosting) car.boost = Math.max(0, car.boost - dt);
@@ -265,7 +274,7 @@ export function stepCar(
     car.back = 1.1;
     const into2 = Math.max(0, car.vx * side); // speed into the wall, m/s
     const press = clamp(into2 / 6, 0, 1);
-    car.v *= 1 - (0.12 + 1.8 * press) * dt; // light graze: small loss; pressing into it: a lot
+    car.v *= 1 - (0.1 + 0.9 * press) * dt;
     // no more sideways push into it, and the car is eased back in toward the middle of
     // the road instead of staying pinned to the wall
     car.lv = -side * Math.max(-car.lv * side, 1.6 + 1.4 * press);
