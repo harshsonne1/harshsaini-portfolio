@@ -35,6 +35,7 @@ function splitTailLenses(root: THREE.Object3D, mesh: THREE.Mesh, tailMat: THREE.
     mesh.localToWorld(v);
     root.worldToLocal(v);
     // the rear of the car is -z, and the lenses sit on the rear face at about -2.3
+    if (v.z > 1.8) continue; // the headlight dome glass is left out, so the lamp and its taped X show as in the original
     (v.z < -2.2 ? lens : rest).push(...i);
   }
   if (!lens.length) return;
@@ -212,6 +213,35 @@ function doorGlassTexture() {
 }
 
 /** Restyle the model's own materials for the game's dusk, by name. */
+/** The headlights wear the original car's X of black tape. The lamp mesh has no such marking, so it is
+ *  drawn onto the lens from the position on the lamp: two crossed bars and a few short edge ticks. */
+function headlamp(mat: THREE.MeshStandardMaterial) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vLamp;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLamp = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vLamp;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        float tape = 0.0;
+        if (vLamp.z > 1.8) {
+          vec2 q = vec2(abs(vLamp.x) - 0.71, vLamp.y - 0.609);
+          float r = length(q);
+          float bars = 1.0 - smoothstep(0.0052, 0.0075, abs(abs(q.x) - abs(q.y)) * 0.7071);
+          float ticks = (1.0 - smoothstep(0.004, 0.0055, abs(q.x))) * step(0.071, abs(q.y))
+                      + (1.0 - smoothstep(0.004, 0.0055, abs(q.y))) * step(0.071, abs(q.x));
+          tape = clamp(bars * (1.0 - smoothstep(0.072, 0.077, r)) + ticks * (1.0 - smoothstep(0.082, 0.086, r)), 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), tape);
+          totalEmissiveRadiance *= 1.0 - tape;
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => "headlamp-x";
+  return mat;
+}
+
 function restyle(src: THREE.Material, env: THREE.Texture): THREE.Material {
   const m = src as THREE.MeshStandardMaterial;
   const n = m.name;
@@ -263,8 +293,9 @@ function restyle(src: THREE.Material, env: THREE.Texture): THREE.Material {
     // tail lights and the red-hot brake discs
     return std({ color: "#ff2a18", emissive: new THREE.Color("#ff2a18"), emissiveIntensity: 2.8, metalness: 0.3, roughness: 0.4 });
   }
-  if (n === "Lights" || n.startsWith("Light_2")) {
-    return std({ color: "#ffe6c0", emissive: new THREE.Color("#ffd9a0"), emissiveIntensity: 2.2, metalness: 0.2, roughness: 0.3 });
+  if (n === "Lights") return headlamp(std({ color: "#ffffff", emissive: new THREE.Color("#fff4e0"), emissiveIntensity: 0.9, metalness: 0.2, roughness: 0.3 }));
+  if (n.startsWith("Light_2")) {
+    return std({ color: "#ffffff", emissive: new THREE.Color("#fff4e0"), emissiveIntensity: 0.45, metalness: 0.2, roughness: 0.3 });
   }
   if (n.startsWith("Caliper")) {
     return std({ color: "#ff2d7a", emissive: new THREE.Color("#ff2d7a"), emissiveIntensity: 2.4, metalness: 0.4, roughness: 0.4 });
@@ -339,8 +370,30 @@ export function Car() {
       }
     });
     // the row of small LED dots around the windscreen is its own mesh: leave it out
-    const dots = root.getObjectByName("Body_Light_2");
-    if (dots) dots.visible = false;
+    const dots = root.getObjectByName("Body_Light_2") as THREE.Mesh | undefined;
+    if (dots?.isMesh) {
+      // this mesh holds the windscreen LED dots (hidden) and the X of tape across each headlight (kept, black)
+      const g = dots.geometry;
+      const pos = g.getAttribute("position");
+      const idx = g.index;
+      const keep: number[] = [];
+      const c = new THREE.Vector3();
+      const n = idx ? idx.count / 3 : pos.count / 3;
+      for (let t = 0; t < n; t++) {
+        const i = [0, 1, 2].map((k) => (idx ? idx.getX(t * 3 + k) : t * 3 + k));
+        c.set(0, 0, 0);
+        for (const j of i) c.add(new THREE.Vector3().fromBufferAttribute(pos, j));
+        c.multiplyScalar(1 / 3);
+        if (c.z > 1.8) keep.push(...i);
+      }
+      dots.visible = false;
+      if (keep.length) {
+        const xg = g.clone();
+        xg.setIndex(keep);
+        const tapeX = new THREE.Mesh(xg, new THREE.MeshStandardMaterial({ color: "#060606", roughness: 0.7, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+        dots.parent?.add(tapeX);
+      }
+    }
     root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh && /Glass/.test((mesh.material as THREE.Material).name ?? "")) mesh.renderOrder = 3;
@@ -422,24 +475,6 @@ export function Car() {
       <mesh geometry={doorL} material={sideGlass} />
       <mesh geometry={doorR} material={sideGlass} />
 
-      {/* Door mirrors: a streamlined housing on a short arm, mounted on the door beside
-          the base of the A-pillar, with a dark mirror face turned back to the driver. */}
-      {[-1, 1].map((side) => (
-        <group key={side} position={[side * 0.8, 0.9, 0.34]}>
-          <mesh position={[side * 0.06, -0.012, 0]} rotation-z={Math.PI / 2}>
-            <cylinderGeometry args={[0.013, 0.02, 0.13, 10]} />
-            <meshStandardMaterial color="#2b1668" metalness={0.5} roughness={0.35} />
-          </mesh>
-          <mesh position={[side * 0.15, 0, -0.01]} scale={[0.5, 0.82, 1.1]}>
-            <sphereGeometry args={[0.085, 22, 16]} />
-            <meshStandardMaterial color="#4a28a0" metalness={0.45} roughness={0.25} envMap={env} envMapIntensity={0.7} />
-          </mesh>
-          <mesh position={[side * 0.15, 0, -0.106]} rotation-y={Math.PI} scale={[0.8, 1, 1]}>
-            <circleGeometry args={[0.058, 28]} />
-            <meshStandardMaterial color="#0b0724" metalness={1} roughness={0.06} envMap={env} envMapIntensity={0.8} />
-          </mesh>
-        </group>
-      ))}
 
     </group>
   );
