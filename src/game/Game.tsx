@@ -819,7 +819,7 @@ export default function Game() {
       {!PREVIEW && <DriveLoading done={ready} />}
 
       {/* top bar */}
-      {!PREVIEW && ready && !IS_MOBILE && <MusicPlayer started={started} />}
+      {!PREVIEW && ready && <MusicPlayer started={started} />}
       {!PREVIEW && ready && !started && !switching && (
         <div
           className="absolute inset-x-0 top-0 z-20 flex items-start justify-between p-4 text-sm"
@@ -1006,6 +1006,10 @@ function MobileExtras({ started }: { started: boolean }) {
             <path d="M11 18h2" />
           </svg>
           <div className="text-sm tracking-[0.3em] text-white/80">ROTATE YOUR PHONE</div>
+          <div className="max-w-xs text-xs leading-relaxed text-white/55">
+            Turn on auto-rotate in your phone&rsquo;s settings (swipe down from the top and tap the
+            rotation lock icon), then turn your phone sideways to play.
+          </div>
           <style>{`@keyframes driverot{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}`}</style>
         </div>
       )}
