@@ -19,7 +19,7 @@ import { FREE_ELEVATION, FREE_SEGMENTS } from "./layout";
 import { PALETTE, SUN_DIR, liveSun } from "./palette";
 import { cityLook, menuLook, mood, smoothstep } from "./mood";
 import { Car } from "./Car";
-import { GANTRY_S, Scenery } from "./scenery";
+import { GANTRY_S, MENU_S, Scenery } from "./scenery";
 import { MAX_SPEED, autopilot, makeCar, stepCar, toMph, type CarState } from "./physics";
 import { useControls, type Controls } from "./input";
 import { hudFont } from "./hudFont";
@@ -98,9 +98,6 @@ function World({
   onFinish: (time: number) => void;
 }) {
   const carRef = useRef<THREE.Group>(null);
-  const shadowRef = useRef<THREE.Group>(null);
-  const shadowCast = useMemo(() => castShadowMaterial(), []);
-  const shadowCastRef = useRef<THREE.Mesh>(null);
   const sunBlend = useRef(1); // 1 = the menu's sun, 0 = the race's
   const car = useRef<CarState>(makeCar(START_S));
   const sample = useMemo(makeSample, []);
@@ -257,9 +254,6 @@ function World({
       // on the title screen the car cruises the road by itself, at an easy pace
       const ap = autopilot(c, track);
       input = { ...ap, up: ap.up && c.v < 29, down: ap.down || c.v > 34 };
-      // keep to the first straight, which runs towards the sun: when the car gets to the end of
-      // it, it slips back to the start of the stretch, so the sun stays in the background
-      if (c.s > 430) c.s -= 380;
     }
     const driving = k.phase === "racing" || k.phase === "free" || k.phase === "title";
     if (HOLD && k.race > HOLD_AT) {
@@ -268,6 +262,20 @@ function World({
     // fixed small sub-steps keep the handling identical at any frame rate
     const steps = Math.max(1, Math.ceil(dt / (1 / 90)));
     for (let i = 0; i < steps; i++) stepCar(c, input, track, dt / steps, driving);
+    if (k.phase === "title") {
+      // the cruising car on the menu goes dead straight down the middle, never yawed or angled
+      c.x = 0;
+      c.vx = 0;
+      c.lv = 0;
+      c.vel = 0;
+      c.slip = 0;
+      c.slipV = 0;
+      c.yaw = 0;
+      c.steer = 0;
+      c.drift = 0;
+      c.v = 29; // a steady cruise, so there is no speeding up or slowing down to tilt the car
+    }
+    if (k.phase === "title") c.s = MENU_S; // the menu is a loop: the car stays put and the world moves past it
     if (k.phase === "finished") c.v *= 1 - Math.min(1, 1.2 * dt);
 
     const sp = clamp(c.v / MAX_SPEED, 0, 1);
@@ -285,7 +293,7 @@ function World({
     carFx.wallSide = c.wallSide;
     // the car is silent on the main menu
     if (k.phase === "title") silenceCar();
-    else updateAudio(sp, input.up ? 1 : 0, c.v, c.hit);
+    else updateAudio(sp, input.up ? 1 : 0, c.v, c.hit, c.rpm);
 
     // longitudinal acceleration, smoothed. Drives pitch, FOV kick and camera pull.
     const rawAccel = (c.v - f.prevV) / Math.max(dt, 1e-4);
@@ -330,32 +338,20 @@ function World({
     const heaveT = -Math.abs(rollT) * 0.12 - clamp(f.accel * 0.0002, -0.012, 0.02);
     f.heaveV += (95 * (heaveT - f.heave) - 8.5 * f.heaveV) * sdt;
     f.heave = clamp(f.heave + f.heaveV * sdt, -0.07, 0.05);
-
-    const sh = shadowRef.current;
-    if (sh) {
-      sh.position.copy(tmp.pos).addScaledVector(sample.n, 0.04);
-      sh.up.copy(sample.n);
-      sh.lookAt(tmp.pos.x + tmp.fwd.x, tmp.pos.y + tmp.fwd.y, tmp.pos.z + tmp.fwd.z);
-      // thrown away from the sun: the sun is fixed in the world, so work out which way that is
-      // in the car's own frame (x to its left, z forward) and slide the shadow that way
-      const sm = shadowCastRef.current;
-      if (sm) {
-        const sx = liveSun[0];
-        const sz = liveSun[2];
-        const sl = Math.hypot(sx, sz) || 1;
-        const ax = -sx / sl;
-        const az = -sz / sl;
-        const left = carFx.axis;
-        const lx = ax * left.x + az * left.z;
-        const lz = ax * tmp.fwd.x + az * tmp.fwd.z;
-        sm.position.set(lx * 0.5, 0.09, -lz * 0.5);
-      }
+    if (k.phase === "title") {
+      // on the menu the car stands perfectly level, side-on: no nose dip, lean or bounce
+      f.pitch = f.pitchV = f.roll = f.rollV = f.heave = f.heaveV = 0;
     }
+
     const g = carRef.current;
     if (g) {
-      g.position.copy(tmp.pos).addScaledVector(sample.n, f.heave);
+      // on the menu the car stands right over the road markings, which sit a few centimetres above
+      // the tarmac: it is lifted just clear of them, so the lines do not cut across the tyres
+      g.position.copy(tmp.pos).addScaledVector(sample.n, f.heave + (k.phase === "title" ? 0.09 : 0.035));
       g.up.copy(sample.n); // the car leans with the road
-      g.lookAt(tmp.pos.x + tmp.fwd.x, tmp.pos.y + tmp.fwd.y, tmp.pos.z + tmp.fwd.z);
+      // aim along the road FROM where the car now is: aiming from the unlifted point tipped the
+      // nose down by the angle of the lift (a 9 cm lift over a metre is five degrees)
+      g.lookAt(g.position.x + tmp.fwd.x, g.position.y + tmp.fwd.y, g.position.z + tmp.fwd.z);
       g.rotateX(f.pitch);
       // the body leans out of the turn: the outer side dips, as on a real car
       g.rotateZ(-f.roll * 0.9 - c.steer * 0.05 * clamp(c.v / 18, 0, 1));
@@ -563,7 +559,7 @@ function World({
     if (h.needle) h.needle.setAttribute("transform", `rotate(${-135 + 270 * sp} 100 100)`);
     if (h.gear) {
       const mph = toMph(c.v);
-      h.gear.textContent = `\u25B2 ${mph < 3 ? "N" : GEAR_AT.filter((g) => mph >= g).length}`;
+      h.gear.textContent = `\u25B2 ${mph < 3 ? "N" : c.gear + 1}`;
     }
     if (h.time) h.time.textContent = formatTime(k.race);
     if (h.charge) {
@@ -609,14 +605,6 @@ function World({
       <Skids />
       <Sparks />
       <Smoke />
-      {/* a soft shadow that lies flat on the road under the car: it follows the road, not
-          the body, so it never tilts when the car leans */}
-      <group ref={shadowRef}>
-        {/* the car's shadow: a car-shaped patch on the road, thrown away from the sun */}
-        <mesh ref={shadowCastRef} rotation-x={-Math.PI / 2} position={[0, 0.09, 0]} renderOrder={1} material={shadowCast}>
-          <planeGeometry args={[4, 7]} />
-        </mesh>
-      </group>
       <group ref={carRef}>
         <Suspense fallback={null}>
           <Car />
@@ -653,7 +641,6 @@ const OUTLINE =
 // the gauge runs up a diagonal and bends into a straight, like the bar in the
 // arcade reference
 // the speed dial: 0 to 10 round 270 degrees, from the lower left clockwise to the lower right
-const GEAR_AT = [0, 40, 75, 115, 160, 205]; // mph at which each gear starts
 const dialPoint = (a: number, r: number) => {
   const t = (a * Math.PI) / 180;
   return [100 + r * Math.sin(t), 100 - r * Math.cos(t)] as const;
@@ -693,46 +680,6 @@ function Flag() {
 /** A very soft dark pool, drawn by a tiny shader instead of a texture: the darkness is
  *  densest in the middle and falls away smoothly to nothing, so there is no ring or
  *  edge anywhere. Higher falloff means a tighter pool. */
-/** The car's shadow: a rounded patch the shape of the car's footprint with a short soft edge,
- *  darkest in the middle, like a shadow thrown on the ground and not a round blob. */
-function castShadowMaterial() {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: `
-      varying vec2 vUv;
-      void main() {
-        vec2 p = (vUv - 0.5) * vec2(4.0, 7.0);       // metres across and along the plane
-        vec2 q = abs(p) - vec2(0.7, 1.7);              // a little smaller than the car, so it sits under it
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.55; // rounded box
-        float a = 1.0 - smoothstep(-0.55, 1.0, d);     // a long, soft falloff: no visible edge
-        gl_FragColor = vec4(0.0, 0.0, 0.0, a * a * 0.5);
-      }`,
-  });
-}
-
-function softShadowMaterial(opacity: number, falloff: number) {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    uniforms: { uOpacity: { value: opacity }, uFalloff: { value: falloff } },
-    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: `
-      varying vec2 vUv; uniform float uOpacity; uniform float uFalloff;
-      void main() {
-        vec2 p = (vUv - 0.5) * 2.0;
-        float d2 = dot(p, p);
-        float a = exp(-uFalloff * d2) * (1.0 - smoothstep(0.05, 0.95, d2)); // fades to nothing well before the edge: no hard rim
-        gl_FragColor = vec4(0.0, 0.0, 0.0, a * uOpacity);
-      }`,
-  });
-}
-
 export default function Game() {
   const [mode, setMode] = useState<Mode>("race");
   const boot = useRef<Phase>("title");

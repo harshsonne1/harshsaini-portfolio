@@ -50,10 +50,13 @@ export interface CarState {
   delta: number; // front wheel angle for the wheels on screen, radians (+ = right)
   lat: number; // lateral acceleration felt, m/s^2 (+ = turning right)
   offRoad: boolean; // kept for the HUD and effects
+  gear: number; // 0..5: the gear the engine is in
+  rpm: number; // 0..1: engine revs, from idle to the limiter
+  shiftT: number; // seconds left of the pause in drive while a gear changes
   dist: number; // total distance driven this run, metres
 }
 
-export const MAX_SPEED = 112; // m/s, 250 mph on the dial
+export const MAX_SPEED = 111.76; // m/s: exactly 250 mph, the most the dial can ever show
 export const BOOST_SPEED = 1.06; // top speed multiplier while boosting
 
 // ---- engine and brakes
@@ -68,6 +71,20 @@ const BRAKE = 26;
 const DRAG = 0.00012;
 const ROLLING = 1.0;
 const CHARGE_RATE = 0.5; // boost charge per second of sliding
+
+// ---- the gearbox
+// Six gears. Revs follow the road speed through whichever gear is engaged, the engine pulls hardest
+// in the middle of its range, and at the limit the box shifts up: for a moment there is no drive,
+// then the revs drop and it pulls again. Lifting off lets it drop back down the gears.
+const MPH = 0.44704;
+const GEAR_TOP = [50, 88, 128, 170, 212, 255].map((m) => m * MPH); // speed at the rev limit in each gear, m/s
+const GEAR_PULL = [1.2, 1.1, 1.02, 0.96, 0.92, 0.9]; // the lower gears have more punch
+const UPSHIFT_AT = 0.965; // revs (0..1) at which it changes up
+const DOWNSHIFT_AT = 0.4; // and at which it changes down
+const SHIFT_TIME = 0.17; // seconds with no drive during an upshift
+const IDLE = 0.14;
+/** The engine's pull at these revs: weak at idle, strongest around two thirds, easing off to the limiter. */
+const torque = (r: number) => 0.8 + 0.4 * Math.max(0, 1 - ((r - 0.65) / 0.55) ** 2);
 
 // ---- steering across the road
 // Sideways speed at full lock falls with speed: lively at town speeds, calm at 200
@@ -98,6 +115,18 @@ const SLIP_C = 8.9; // and its damping: a little under critical (0.7 of 2 x sqrt
 const STEER_RAMP = 3.2; // steering builds at this rate while a key is held, per second (full lock in about a third of a second)
 const STEER_COUNTER = 3.8; // reversing direction is quicker
 const STEER_RETURN = 3.2; // and so is letting go
+
+// ---- heading: the car points where you point it
+// In a grip turn the car has a heading of its own, relative to the road. Steering turns that
+// heading, the car moves the way it points, and the road's bends turn the road away from it.
+// So nothing keeps the car on the road: let go of the wheel in a bend and it carries straight on
+// into the wall; at speed you have to steer into every bend, and lift for the tight ones.
+const GRIP_AY = 27; // m/s^2 of sideways grip: the most a bend can ask of the car before it needs a lift (about 2.7 g)
+const STEER_GEO = 0.155; // yaw rate per m/s at full lock, from the steering geometry (low speeds)
+const ALIGN = 1.8; // per second: the nose drifts back toward the road's direction a little by itself
+const HEAD_MAX = 0.6; // radians: the most the car can point away from the road
+/** The most the car can turn per second at this speed: geometry at low speed, grip at high speed. */
+export const yawMax = (v: number, lift = 0) => Math.min(STEER_GEO * v, (GRIP_AY * (1 + 0.2 * lift)) / Math.max(v, 8));
 
 const CAR_HALF_WIDTH = 1.0;
 /** Depth of the kerb blocks that line the road. */
@@ -135,6 +164,9 @@ export function makeCar(startS = 0): CarState {
     delta: 0,
     lat: 0,
     offRoad: false,
+    gear: 0,
+    rpm: 0.14,
+    shiftT: 0,
     dist: 0,
   };
 }
@@ -210,25 +242,40 @@ export function stepCar(
   const boosting = car.boost > 0;
   if (boosting) car.boost = Math.max(0, car.boost - dt);
 
-  // ---- across the road: steering sets the sideways speed, bends push the car out
-  const kRoad = track.curvatureAt(car.s); // + = bend to the left, so the push is to the right
+  // ---- across the road
+  const kRoad = track.curvatureAt(car.s); // + = bend to the left, so the road turns away to the left
   const bankRelief = 1 - 0.25 * Math.min(1, Math.abs(track.bankAt(car.s)) / BANK_MAX);
-  // lifting off plants the car (less push, more steering), a slide carries it round (much less push)
+  const wheel = Math.sign(car.steer) * Math.pow(steerAbs, 1.2 + 0.5 * d); // a key press responds straight away; in a slide, the finer old feel
+
+  // The grip model: steering turns the car's own heading, the car moves the way it points.
+  // Turning left (steer < 0) swings the heading left; the road bending left swings the road
+  // away from the heading, so relative to the road the heading goes the other way.
+  const turn = wheel * yawMax(car.v, lift) * Math.min(1, car.v / 8) * bankRelief; // rad/s, + = to the right
+  const headRate = turn + kRoad * car.v - ALIGN * car.vel * Math.min(1, car.v / 30);
+  const gripVel = clamp(car.vel + headRate * dt, -HEAD_MAX, HEAD_MAX);
+  const gripVx = car.v * Math.sin(gripVel);
+
+  // The slide keeps its own calmer model (sideways speed from the wheel, plus the bend's push),
+  // exactly as it was, and the two are blended by how far into the slide the car is.
   const pushGrip = (1 - 0.55 * d) * (1 - 0.25 * lift * (1 - d)) * bankRelief;
   const push = kRoad * car.v * car.v * PUSH * pushGrip;
-  const wheel = Math.sign(car.steer) * Math.pow(steerAbs, 1.2 + 0.5 * d); // a key press responds straight away; in a slide, the finer old feel
   const authority = Math.min(1, car.v / 10) * (1 + 0.25 * lift) * (1 + 0.3 * d); // no sideways crawling when nearly stopped
   const lvTarget = wheel * lvMax(car.v, d) * authority;
   const lvRate = LV_RATE + (LV_RATE_SLIDE - LV_RATE) * d;
+  if (d < 0.02) car.lv = car.vx; // not sliding: the slide model starts from the car's real sideways speed
   car.lv += (lvTarget - car.lv) * (1 - Math.exp(-lvRate * dt));
-  car.vx = car.lv + push;
+  const slideVx = car.lv + push;
+
+  car.vx = (1 - d) * gripVx + d * slideVx;
+  // while sliding the heading follows the slide's own direction of travel, and back out of it smoothly
+  const travel = clamp(Math.atan2(slideVx, Math.max(car.v, 5)), -HEAD_MAX, HEAD_MAX);
+  car.vel = gripVel + (travel - gripVel) * Math.min(1, 8 * d * dt);
   // after touching a wall the car is eased back toward the middle of the road, so it
   // does not stay stuck to the side (it fades with the hit)
   if (car.back > 0) {
     car.vx -= car.wallSide * 5 * Math.min(1, car.back / 0.5);
     car.back = Math.max(0, car.back - dt);
   }
-  car.vel = clamp(Math.atan2(car.vx, Math.max(car.v, 5)), -0.4, 0.4);
 
   // ---- the nose: an angle past the direction of travel, set by how you steer and drive
   const slipSize = Math.max(
@@ -238,11 +285,27 @@ export function stepCar(
   const slipTarget = car.driftDir * d * slipSize * Math.min(1, car.v / 20);
   car.slipV += (SLIP_K * (slipTarget - car.slip) - SLIP_C * car.slipV) * dt;
   car.slip = clamp(car.slip + car.slipV * dt, -SLIP_MAX, SLIP_MAX);
-  car.yaw = car.vel + car.slip;
+  car.yaw = clamp(car.vel, -0.4, 0.4) + car.slip;
+
+  // ---- gearbox
+  car.shiftT = Math.max(0, car.shiftT - dt);
+  let revsFromSpeed = IDLE + (1 - IDLE) * (car.v / GEAR_TOP[car.gear]);
+  if (car.shiftT <= 0 && revsFromSpeed >= UPSHIFT_AT && car.gear < GEAR_TOP.length - 1) {
+    car.gear++;
+    car.shiftT = SHIFT_TIME;
+  } else if (car.gear > 0 && revsFromSpeed < DOWNSHIFT_AT) {
+    car.gear--;
+  }
+  revsFromSpeed = IDLE + (1 - IDLE) * Math.min(1.05, car.v / GEAR_TOP[car.gear]);
+  // off the line the clutch slips, so the revs jump up on the throttle before the car has moved
+  const launch = throttle * 0.55 * (1 - clamp(car.v / 9, 0, 1));
+  const revsTarget = Math.max(revsFromSpeed, IDLE + launch, IDLE + 0.32 * throttle * (car.shiftT > 0 ? 0 : 1));
+  car.rpm += (revsTarget - car.rpm) * (1 - Math.exp(-(revsTarget > car.rpm ? 14 : 5) * dt));
+  const drive = car.shiftT > 0 ? 0.06 : torque(car.rpm) * GEAR_PULL[car.gear]; // no drive while the gear changes
 
   // ---- speed
   const cap = MAX_SPEED * (boosting ? BOOST_SPEED : 1);
-  let a = (throttle * Math.max(0, V_CEIL * (cap / MAX_SPEED) - car.v)) / TAU;
+  let a = (throttle * drive * Math.max(0, V_CEIL * (cap / MAX_SPEED) - car.v)) / TAU;
   if (boosting) a += 22 * Math.min(1, car.boost / 0.5); // the slide boost is a real shove forward
   a -= BRAKE * car.brk * (1 - 0.3 * d); // braking in a slide is gentler
   // engine braking: off the throttle the car slows, more the faster it goes, so a
@@ -257,8 +320,8 @@ export function stepCar(
   // real speed, so a slide, or any hard steering, knocks it back, and then the
   // car has to build it up again. 250 mph is only there on a clear straight.
   a -= (9 + 22 * d) * Math.abs(Math.sin(car.slip)) * Math.min(1, car.v / 20); // a slide scrubs speed off
-  a -= 1.5 * Math.abs(push) * Math.min(1, car.v / 40); // so does being pushed wide: a bend taken flat out costs speed
-  a -= CORNER_DRAG * Math.abs(car.lv) * Math.min(1, car.v / 40); // so does steering across the road
+  a -= 4 * Math.abs(turn) * Math.min(1, car.v / 20) * (1 - d); // the harder the wheel is turned, the more speed it costs
+  a -= CORNER_DRAG * Math.abs(car.vx) * Math.min(1, car.v / 40); // and so does moving across the road
   a -= 9.8 * 0.9 * track.slopeAt(car.s); // climbs sap speed, descents give it back
   // 250 mph is a hard ceiling: boosts and downhill runs can not take the car past it
   car.v = clamp(car.v + a * dt, 0, MAX_SPEED);
@@ -283,13 +346,24 @@ export function stepCar(
     car.back = 1.1;
     const into2 = Math.max(0, car.vx * side); // speed into the wall, m/s
     const press = clamp(into2 / 6, 0, 1);
-    car.v *= 1 - (0.1 + 0.9 * press) * dt;
-    // no more sideways push into it, and the car is eased back in toward the middle of
-    // the road instead of staying pinned to the wall
-    car.lv = -side * Math.max(-car.lv * side, 1.6 + 1.4 * press);
+    // The first touch is an impact: the car loses speed in proportion to how hard it was going
+    // into the wall (its sideways speed, so a graze costs little and a hard hit costs a great
+    // deal), its nose is knocked off, and it bounces back from the wall.
+    if (into2 > 1.2 && car.hit < 0.2) {
+      const loss = clamp(0.02 * into2 + 0.0025 * into2 * into2, 0, 0.5);
+      car.v *= 1 - loss;
+      car.slipV += -side * Math.min(5, 0.35 * into2); // the nose is thrown back out by the hit
+      car.vel = -side * Math.max(-car.vel * side * 0.45, 0.05 + 0.012 * into2); // and bounces off the wall
+      car.lv = -side * Math.max(-car.lv * side * 0.45, 1.6 + 0.5 * into2);
+      car.bump++;
+    } else {
+      car.lv = -side * Math.max(-car.lv * side, 1.6 + 1.4 * press);
+      car.vel = -side * Math.max(-car.vel * side, 0.03 + 0.03 * press); // and the nose is turned back in along the wall
+    }
+    // scraping along the wall keeps dragging the speed down, more the harder it is pressed in
+    car.v = Math.max(0, car.v - (4 + 14 * press) * dt);
     car.drift *= 1 - 3 * dt; // a slide does not survive leaning on a wall
     car.charge = 0;
-    if (into2 > 3 && car.hit < 0.2) car.bump++;
     car.hit = Math.max(car.hit, clamp(0.3 + into2 / 12, 0.3, 1)); // drives the sparks
   }
   car.offRoad = false;
@@ -304,32 +378,25 @@ export function stepCar(
   }
 
   // ---- what the rest of the game reads
-  car.lat = clamp(car.lv * 2.2, -34, 34);
+  car.lat = clamp(car.vx * 2.2, -34, 34);
   // front wheels follow the steering, and counter-steer once the nose swings out
   car.delta = wheel * 0.12 - 0.9 * car.slip;
 }
 
-export const toMph = (v: number) => Math.round(v * 2.237);
+export const toMph = (v: number) => Math.min(250, Math.round(v * 2.23694));
 
-/** Dev-only driver used by the ?demo flag and the headless tests: it keeps the
- *  car on a line near the middle, and brakes for bends. */
+/** Dev-only driver used by the ?demo flag and the headless tests, and the car that cruises on the
+ *  menu: it steers the car along a line near the middle, and slows for bends. */
 export function autopilot(car: CarState, track: Track): Controls {
   let kmax = 0;
   for (let d = 10; d <= Math.max(140, car.v * 2.6); d += 10) kmax = Math.max(kmax, Math.abs(track.curvatureAt(car.s + d)));
-  // the fastest the car can take the tightest bend ahead without more push than its steering can cancel
-  // (steering at its calmest has to be able to hold the bend's push)
-  let vTarget = 18;
-  for (let v = MAX_SPEED; v > 18; v -= 2) {
-    if (kmax * v * v * PUSH <= 0.65 * lvMax(v)) {
-      vTarget = v;
-      break;
-    }
-  }
-  // cancel the bend's push and bring the car back to the middle
+  // the fastest the car can take the tightest bend ahead, using about 70% of its grip
+  const vTarget = clamp(Math.sqrt((0.7 * GRIP_AY) / Math.max(kmax, 1e-5)), 18, MAX_SPEED);
+  // steer so the heading follows the bend and the car comes back to the middle of the road
   const kAhead = track.curvatureAt(car.s + 3 + car.v * 0.08);
-  const pushAhead = kAhead * car.v * car.v * PUSH;
-  const lvWant = -pushAhead - 1.3 * car.x;
-  const f = lvWant / (lvMax(car.v) * Math.max(0.25, Math.min(1, car.v / 10)));
-  const axis = clamp(Math.sign(f) * Math.pow(Math.abs(f), 1 / 1.5), -1, 1);
+  const velWant = clamp(-0.07 * car.x, -0.2, 0.2); // aim a little toward the middle
+  const turnWant = 4 * (velWant - car.vel) - kAhead * car.v + ALIGN * car.vel; // rad/s the heading must turn
+  const f = turnWant / Math.max(0.05, yawMax(car.v, 0) * Math.min(1, car.v / 8));
+  const axis = clamp(Math.sign(f) * Math.pow(Math.abs(f), 1 / 1.2), -1, 1);
   return { up: car.v < vTarget, down: car.v > vTarget * 1.1, left: false, right: false, axis };
 }

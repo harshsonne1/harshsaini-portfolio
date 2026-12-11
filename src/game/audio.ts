@@ -23,8 +23,9 @@ let scrape: { gain: GainNode; filter: BiquadFilterNode } | null = null;
 let muted = false;
 // overall level of the car sounds: kept low so the music can be heard over the engine
 const MASTER = 0.08;
-// the engine sound is switched off for now; flip this to bring the V8 back
-const ENGINE_ON = false;
+// the engine: on, but kept low so the music stays on top (flip to false to silence it)
+const ENGINE_ON = true;
+const ENGINE_LEVEL = 0.55;
 // mph at which each gear starts
 const GEAR_AT = [0, 40, 75, 115, 160, 205];
 const DESIGN_RPM = [900, 2600, 5000];
@@ -149,7 +150,7 @@ const finite = (v: number, fallback = 0) => (Number.isFinite(v) ? v : fallback);
  * @param speed metres per second
  * @param hit 0..1, how hard the car is touching a wall
  */
-export function updateAudio(speed01: number, throttle: number, speed: number, hit = 0) {
+export function updateAudio(speed01: number, throttle: number, speed: number, hit = 0, revs?: number) {
   if (!ctx) return;
   const t = ctx.currentTime;
   speed01 = finite(speed01);
@@ -167,8 +168,10 @@ export function updateAudio(speed01: number, throttle: number, speed: number, hi
     const lo = GEAR_AT[g];
     const hi = g + 1 < GEAR_AT.length ? GEAR_AT[g + 1] : 260;
     const frac = Math.min(1, Math.max(0, (mph - lo) / (hi - lo)));
-    const target = Math.max(0.1 + 0.8 * Math.pow(frac, 0.85), throttle * 0.3);
-    rpmNorm += (target - rpmNorm) * (target > rpmNorm ? 0.2 : 0.1);
+    // the revs come from the car's own gearbox when it gives them: they rise through each gear
+    // and drop at every shift
+    const target = revs !== undefined ? Math.min(1, Math.max(0, (finite(revs) - 0.14) / 0.86)) * 0.9 + 0.1 : Math.max(0.1 + 0.8 * Math.pow(frac, 0.85), throttle * 0.3);
+    rpmNorm += (target - rpmNorm) * (revs !== undefined ? 0.5 : target > rpmNorm ? 0.2 : 0.1);
     const rpm = 800 + 5900 * rpmNorm;
     // each layer is the engine at its own design revs; play the nearest ones, a little
     // faster or slower, and fade between them as the revs change
@@ -185,8 +188,8 @@ export function updateAudio(speed01: number, throttle: number, speed: number, hi
     });
     engine.filter.frequency.setTargetAtTime(520 + rpmNorm * 2600 + throttle * 1400, t, 0.06);
     // the engine is loud on the throttle and quieter, but still there, when lifting
-    engine.gain.gain.setTargetAtTime(ENGINE_ON ? 0.16 + throttle * 0.2 + rpmNorm * 0.1 : 0, t, 0.08);
-    engine.rumble.gain.setTargetAtTime(ENGINE_ON ? 0.03 + throttle * 0.05 + rpmNorm * 0.04 : 0, t, 0.1);
+    engine.gain.gain.setTargetAtTime(ENGINE_ON ? (0.16 + throttle * 0.2 + rpmNorm * 0.1) * ENGINE_LEVEL : 0, t, 0.08);
+    engine.rumble.gain.setTargetAtTime(ENGINE_ON ? (0.03 + throttle * 0.05 + rpmNorm * 0.04) * ENGINE_LEVEL : 0, t, 0.1);
   }
 }
 

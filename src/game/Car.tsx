@@ -109,7 +109,7 @@ function glowTexture() {
 }
 
 // bump the version whenever the file is re-exported, so no browser can reuse an old copy
-const CAR_URL = "/models/hoon.glb?v=3";
+const CAR_URL = "/models/hoon.glb?v=4";
 useGLTF.preload(CAR_URL);
 
 /** Dark tinted glass that mostly reflects: the sunset studio shows up as bright
@@ -219,22 +219,44 @@ function restyle(src: THREE.Material, env: THREE.Texture): THREE.Material {
     new THREE.MeshStandardMaterial({ envMap: env, ...p });
 
   if (n.startsWith("Body_Paint")) {
-    // the paint is a near-black camo; tint it deep violet and give it a gloss coat
+    // The car's own paint: black, with its dark grey zig-zag camouflage, in a satin finish
     return addRim(
       new THREE.MeshPhysicalMaterial({
         map: m.map,
-        color: hdr("#190c42", 1.0),
-        metalness: 0.3,
-        roughness: 0.62,
-        clearcoat: 0.2,
-        clearcoatRoughness: 0.55,
+        color: hdr("#ffffff", 1.5), // the printed camo is very dark, so it is lifted a little to stay readable
+        metalness: 0.15,
+        roughness: 0.42,
+        clearcoat: 0.3,
+        clearcoatRoughness: 0.35,
         envMap: env,
-        envMapIntensity: 0.2,
+        envMapIntensity: 0.28, // a low reflection, so the sunset does not wash the black paint violet
       }),
       "#ff5fcb",
-      0.22,
+      0.07,
       3.2,
     );
+  }
+  if (/^(Sticker_|Window_Sticker|Bolts)/.test(n) && m.map) {
+    // the sponsor decals: Monster, Ford, Forza Horizon, Hoonigan, the numbers and the rest. They sit
+    // a hair above the paint, so they are pulled forward a little in depth, and lifted slightly so
+    // they stay readable in the dusk light
+    return new THREE.MeshStandardMaterial({
+      map: m.map,
+      emissiveMap: m.map,
+      emissive: new THREE.Color("#ffffff"),
+      emissiveIntensity: 0.32,
+      roughness: 0.45,
+      metalness: 0,
+      transparent: m.transparent,
+      alphaTest: m.alphaTest,
+      depthWrite: !m.transparent,
+      side: THREE.FrontSide, // one-sided, so the far side of a decal is never seen through the glass
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+      envMap: env,
+      envMapIntensity: 0.3,
+    });
   }
   if (n.startsWith("Glass")) return tintedGlass(env);
   if (n.startsWith("Tail_Lights")) {

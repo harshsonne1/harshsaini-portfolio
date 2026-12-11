@@ -652,11 +652,19 @@ function palmLeaf(len: number, halfWidth: number, droop: number) {
   return triangles(v);
 }
 
+/** The main menu is a loop: the car stays at this point on the first straight, and the world
+ *  moves past it. The trees are laid out in a pattern that repeats every MENU_PERIOD metres and
+ *  slid back at the car's speed, so when one period has gone by the picture is exactly where it
+ *  started, with no jump. */
+export const MENU_S = 150;
+export const MENU_SPEED = 29; // m/s, the menu car's cruising speed
+const MENU_PERIOD = 256; // metres; a multiple of the 16 m lane dash, so the dashes line up too
+
 /** A gentle wind in the vertex shader, shared by the palms and the grass. The sway is worked
  *  out in world space (so every tuft and tree leans the same way, whichever way it was turned)
  *  and brought back into the instance's own space. Amount grows with height above the root,
  *  and a slow wave travels across the ground so it reads as gusts, not everything at once. */
-function addWind(mat: THREE.Material, key: string, height: number, amount: number, flutter: number, fade?: [number, number]) {
+function addWind(mat: THREE.Material, key: string, height: number, amount: number, flutter: number, fade?: [number, number], palm = false) {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
@@ -670,14 +678,31 @@ function addWind(mat: THREE.Material, key: string, height: number, amount: numbe
           float h = clamp(position.y / ${height.toFixed(2)}, 0.0, 1.0);
           float hh = h * h;
           vec2 at = instanceMatrix[3].xz;
-          float gust = sin(uTime * 0.9 - dot(at, vec2(0.55, 0.35)) * 0.045) * 0.65
-                     + sin(uTime * 1.7 - dot(at, vec2(0.3, 0.6)) * 0.08) * 0.35;
-          vec3 w = vec3(gust * ${amount.toFixed(3)} * hh + 0.4 * ${amount.toFixed(3)} * hh,
+          float gust = sin(uTime * 1.4 - dot(at, vec2(0.55, 0.35)) * 0.045) * 0.65
+                     + sin(uTime * 2.4 - dot(at, vec2(0.3, 0.6)) * 0.08) * 0.35;
+          vec3 w;
+          ${
+            palm
+              ? `// A palm: the whole trunk leans and returns as one stiff bend, back and forth along the
+          // wind (never round in a circle), a little more the higher up it is. Only the leaves
+          // flutter, and they flutter up and down along the same line.
+          vec2 wd = normalize(vec2(1.0, 0.4));
+          float ph = at.x * 0.021 + at.y * 0.034;
+          float sway = 0.35 + sin(uTime * 1.1 + ph) * 0.6 + sin(uTime * 1.9 + ph * 1.7) * 0.25;
+          w = vec3(wd.x, 0.0, wd.y) * sway * ${amount.toFixed(3)} * hh;
+          // how far this vertex is from the trunk's own axis: the trunk is 0, a leaf is 1
+          float axisX = 1.5 * pow(clamp(position.y / 8.0, 0.0, 1.2), 2.0);
+          float leaf = smoothstep(0.4, 1.1, length(vec2(position.x - axisX, position.z)));
+          float flap = sin(uTime * 2.4 + position.x * 1.7 + position.z * 1.3 + ph * 3.0);
+          w += vec3(wd.x, 0.0, wd.y) * flap * ${flutter.toFixed(3)} * leaf * 0.7;
+          w.y += flap * ${flutter.toFixed(3)} * leaf * 0.9;`
+              : `w = vec3(gust * ${amount.toFixed(3)} * hh + 0.4 * ${amount.toFixed(3)} * hh,
                         0.0,
                         cos(uTime * 0.7 + at.x * 0.03) * 0.35 * ${amount.toFixed(3)} * hh);
           // little leaf flutter, from each vertex's own position
           w.x += sin(uTime * 2.6 + position.x * 3.1 + position.z * 2.3 + at.x * 0.7) * ${flutter.toFixed(3)} * h;
-          w.z += cos(uTime * 2.2 + position.z * 2.7 + position.x * 1.9 + at.y * 0.7) * ${flutter.toFixed(3)} * h;
+          w.z += cos(uTime * 2.2 + position.z * 2.7 + position.x * 1.9 + at.y * 0.7) * ${flutter.toFixed(3)} * h;`
+          }
           float sc = length(instanceMatrix[0].xyz);
           transformed += (transpose(mat3(instanceMatrix)) * w) / (sc * sc);
           ${
@@ -794,9 +819,9 @@ function palmGeometry() {
 function grassGeometry() {
   const rnd = mulberry32(31);
   const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 10; i++) {
     const h = 0.3 + rnd() * 0.22;
-    const blade = new THREE.ConeGeometry(0.12 + rnd() * 0.05, h, 3, 1, true);
+    const blade = new THREE.ConeGeometry(0.065 + rnd() * 0.03, h, 3, 1, true);
     blade.translate(0, h / 2, 0);
     blade.rotateZ((rnd() - 0.5) * 0.45);
     blade.rotateX((rnd() - 0.5) * 0.45);
@@ -943,13 +968,13 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
       const grng = mulberry32(4242);
       const tufts: THREE.Matrix4[] = [];
       const tuftCols: THREE.Color[] = [];
-      for (let s = 8; s < track.length - 8; s += 1.1 + grng() * 0.5) {
+      for (let s = 8; s < track.length - 8; s += 0.95 + grng() * 0.4) {
         if (near(s) || track.bridgeAt(s) > 0.02 || track.tunnelAt(s) > 0.02 || track.cityAt(s) > 0.02) continue;
         const D = shoreWidth(s);
         if (D < WALL_AT + 6) continue;
         track.sample(s, sample);
         for (const side of [-1, 1]) {
-          const n = 14;
+          const n = 18;
           for (let k = 0; k < n; k++) {
             const off = WALL_AT + 2 + grng() * Math.max(0.5, D - WALL_AT - 5);
             const p = sample.p.clone().addScaledVector(sample.r, side * off);
@@ -963,7 +988,7 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
       // small cells, so the far ones can be switched off: the grass is only worth drawing
       // within a few hundred metres, and there is a lot of it
       const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, side: THREE.DoubleSide });
-      addWind(grassMat, "grass-wind-v2", 0.5, 0.2, 0.045, [170, 340]); // grass bends and ripples in the wind
+      addWind(grassMat, "grass-wind-v3", 0.5, 0.4, 0.09, [170, 340]); // grass bends and ripples in the wind
       const grass = chunkedInstances(
         grassGeometry(),
         grassMat,
@@ -1000,11 +1025,53 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
       0.2,
       3.5,
     );
-    addWind(palmMat, "palm-wind-v3", 8.6, 0.55, 0.16); // the crowns sway very gently
+    addWind(palmMat, "palm-wind-v5", 8.6, 0.7, 0.3, undefined, true); // the crowns sway very gently
     addSunFacing(palmMat, "palm-wind-sun-v1", "#ff7a3a", 0.55); // the sun-side of every leaf glows warm
     const palmMesh = instanced(palmGeometry(), palmMat, palms, palmCols);
-    keep.push(palmMesh); // the main menu shows the palms and nothing else built
     grp.add(palmMesh);
+
+    // the menu's own trees: one stretch of road's worth, repeated, so the scene can loop
+    {
+      const mrnd = mulberry32(555);
+      track.sample(MENU_S, sample);
+      const p0 = sample.p.clone();
+      const t0 = sample.t.clone();
+      const r0 = sample.r.clone();
+      const reach = Math.max(0.5, shoreWidth(MENU_S) - WALL_AT - 4.5);
+      const base: { z: number; side: number; off: number; sc: number; tall: number; wide: number; yaw: number; lean: number; col: THREE.Color }[] = [];
+      for (let z = 3; z < MENU_PERIOD; z += 9 + mrnd() * 12) {
+        for (const side of [-1, 1]) {
+          if (mrnd() > 0.8) continue;
+          base.push({
+            z: z + mrnd() * 4,
+            side,
+            off: WALL_AT + 1.3 + mrnd() * reach,
+            sc: 0.9 + mrnd() * 0.5,
+            tall: 0.78 + mrnd() * 0.6,
+            wide: 0.82 + mrnd() * 0.42,
+            yaw: mrnd() * 6.28,
+            lean: (mrnd() - 0.3) * 0.2,
+            col: new THREE.Color(0.8 + mrnd() * 0.25, 0.72 + mrnd() * 0.3, 0.7 + mrnd() * 0.25),
+          });
+        }
+      }
+      const menuMats: THREE.Matrix4[] = [];
+      const menuCols: THREE.Color[] = [];
+      for (let n = -1; n <= 2; n++) {
+        for (const b of base) {
+          const x = p0.x + r0.x * b.side * b.off + t0.x * (b.z + n * MENU_PERIOD);
+          const y = p0.y - GROUND_DROP;
+          const z = p0.z + r0.z * b.side * b.off + t0.z * (b.z + n * MENU_PERIOD);
+          menuMats.push(composeLean(x, y, z, b.yaw, b.lean, b.sc * b.wide, b.sc * b.tall));
+          menuCols.push(b.col);
+        }
+      }
+      const menuGrp = instanced(palmGeometry(), palmMat, menuMats, menuCols);
+      grp.add(menuGrp);
+      grp.userData.menuPalms = menuGrp;
+      grp.userData.menuDir = t0;
+      keep.push(menuGrp); // the main menu shows these trees, and nothing else built
+    }
     grp.userData.keep = keep;
 
     const hutMat = new THREE.MeshStandardMaterial({
@@ -1063,8 +1130,15 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
     return grp;
   }, [track]);
 
-  useFrame(({ clock, camera }) => {
+  const loopU = useRef(0);
+  useFrame(({ clock, camera }, dt) => {
     windTime.value = clock.elapsedTime;
+    // the menu loop: the trees slide back past the car at its speed, and wrap round every period
+    const mg = group.userData.menuPalms as THREE.Object3D | undefined;
+    if (mg && menu) {
+      loopU.current = (loopU.current + Math.min(dt, 1 / 20) * MENU_SPEED) % MENU_PERIOD;
+      mg.position.copy(group.userData.menuDir as THREE.Vector3).multiplyScalar(-loopU.current);
+    }
     // draw distance for the grass: only the cells near the camera are drawn
     const grass = group.userData.grass as THREE.Group | undefined;
     if (grass) {
@@ -1083,7 +1157,8 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
   // on the main menu only the palms stay: no huts, towers or buildings
   useEffect(() => {
     group.children.forEach((ch) => {
-      ch.visible = !menu || (group.userData.keep as THREE.Object3D[]).includes(ch);
+      // on the menu only its own trees show; in the race those trees are hidden and the lap's own are shown
+      ch.visible = menu ? (group.userData.keep as THREE.Object3D[]).includes(ch) : ch !== group.userData.menuPalms;
     });
   }, [group, menu]);
 
@@ -1393,6 +1468,10 @@ function MenuRoad({ track }: { track: Track }) {
       laneR: buildRibbon(track, 0.1, 0.05, 4.2),
     };
   }, [track]);
+  // the lane dashes slide past at the car's speed, so the road is part of the loop too
+  useFrame((_, dt) => {
+    parts.dash.offset.y = (parts.dash.offset.y + (Math.min(dt, 1 / 20) * MENU_SPEED) / 16) % 1;
+  });
   return (
     <group>
       {[parts.centreA, parts.centreB].map((m, i) => (
