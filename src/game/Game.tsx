@@ -914,7 +914,7 @@ export default function Game() {
 
       {/* speed dial: a round analogue gauge, 0 to 10 for 0 to 250 mph, with the speed
           read out in a small amber display below the needle */}
-      <div style={{ opacity: started ? 1 : 0, transition: "opacity 0.6s" }} className={`pointer-events-none absolute ${IS_MOBILE ? "bottom-3 left-1/2 w-[9.5rem] -translate-x-1/2" : "bottom-6 right-7 w-[15.5rem]"}`}>
+      <div style={{ opacity: started ? 1 : 0, transition: "opacity 0.6s" }} className={`pointer-events-none absolute bottom-6 right-7 w-[15.5rem] ${IS_MOBILE ? "hidden" : ""}`}>
         <svg viewBox="0 0 200 200" className="w-full overflow-visible" style={{ opacity: 0.6 }} aria-hidden>
           <defs>
             <linearGradient id="dialRing" x1="0" y1="0" x2="0" y2="1">
