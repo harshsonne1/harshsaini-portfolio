@@ -18,6 +18,8 @@ import { buildTrack, makeSample, type Track } from "./track";
 import { FREE_ELEVATION, FREE_SEGMENTS } from "./layout";
 import { PALETTE, SUN_DIR, liveSun } from "./palette";
 import { cityLook, menuLook, mood, smoothstep } from "./mood";
+import { IS_MOBILE } from "./mobile";
+import { TouchControls } from "./TouchControls";
 import { Car } from "./Car";
 import { GANTRY_S, MENU_S, Scenery } from "./scenery";
 import { MAX_SPEED, autopilot, makeCar, stepCar, toMph, type CarState } from "./physics";
@@ -611,7 +613,7 @@ function World({
         </Suspense>
       </group>
       <EffectComposer multisampling={msaa}>
-        <primitive object={radialBlur} dispose={null} />
+        {IS_MOBILE ? <></> : <primitive object={radialBlur} dispose={null} />}
         <Bloom
           mipmapBlur
           intensity={menu ? 0.5 : 0.95}
@@ -620,7 +622,7 @@ function World({
           luminanceSmoothing={0.2}
         />
         <HueSaturation saturation={menu ? 0 : 0.04} />
-        <ChromaticAberration offset={caOffset} radialModulation={false} modulationOffset={0} />
+        {IS_MOBILE ? <></> : <ChromaticAberration offset={caOffset} radialModulation={false} modulationOffset={0} />}
         <Vignette eskil={false} offset={menu ? 0.02 : 0.2} darkness={menu ? 1.0 : 0.9} />
         {menu ? <Noise opacity={0.16} /> : <></>}
       </EffectComposer>
@@ -685,7 +687,7 @@ export default function Game() {
   const boot = useRef<Phase>("title");
   const [switching, setSwitching] = useState(false);
   // quality follows the frame rate: if it falls, the resolution and the edge smoothing come down
-  const [lowQ, setLowQ] = useState(false);
+  const [lowQ, setLowQ] = useState(IS_MOBILE);
   // The menu is only shown once everything has loaded and the shaders are compiled, so it
   // never appears half-built; until then the portfolio's loading cover is on top.
   const { progress, active } = useProgress();
@@ -697,7 +699,7 @@ export default function Game() {
   }, [progress, active, ready]);
   const mountedAt = useRef(0);
   if (mountedAt.current === 0) mountedAt.current = performance.now();
-  const [res, setRes] = useState(1.5); // render scale: steps down once if the machine cannot keep up, and stays there
+  const [res, setRes] = useState(IS_MOBILE ? 1 : 1.5); // render scale: steps down once if the machine cannot keep up, and stays there
   // the result of a finished race: the time, and the best so far
   const [result, setResult] = useState<{ time: number; best: number; isBest: boolean } | null>(null);
   const finish = (time: number) => {
@@ -772,7 +774,8 @@ export default function Game() {
 
   return (
     <div
-      className={`${hudFont.className} fixed inset-0 select-none overflow-hidden bg-[#0a0a0a] text-white`}
+      className={`${hudFont.className} fixed inset-0 touch-none select-none overflow-hidden overscroll-none bg-[#0a0a0a] text-white`}
+      onContextMenu={IS_MOBILE ? (e) => e.preventDefault() : undefined}
     >
       <Canvas
         dpr={res}
@@ -804,7 +807,7 @@ export default function Game() {
           mode={mode}
           boot={boot.current}
           menu={!started}
-          msaa={lowQ ? 2 : 4}
+          msaa={IS_MOBILE ? 0 : lowQ ? 2 : 4}
           onFinish={finish}
           track={track}
           controls={controls}
@@ -816,7 +819,7 @@ export default function Game() {
       {!PREVIEW && <DriveLoading done={ready} />}
 
       {/* top bar */}
-      {!PREVIEW && ready && <MusicPlayer started={started} />}
+      {!PREVIEW && ready && !IS_MOBILE && <MusicPlayer started={started} />}
       {!PREVIEW && ready && !started && !switching && (
         <div
           className="absolute inset-x-0 top-0 z-20 flex items-start justify-between p-4 text-sm"
@@ -871,14 +874,16 @@ export default function Game() {
           </div>
         </div>
       )}
+      {IS_MOBILE && started && !result && !switching && <TouchControls controls={controls} />}
+      {IS_MOBILE && <MobileExtras started={started} />}
       {switching && (
         <div className="absolute inset-0 z-30 grid place-items-center bg-black text-sm tracking-[0.3em] text-white/70">
           LOADING
         </div>
       )}
-      <div style={{ opacity: started ? 1 : 0, transition: "opacity 0.6s" }} className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-6">
+      <div style={{ opacity: started ? 1 : 0, transition: "opacity 0.6s" }} className={`pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between ${IS_MOBILE ? "px-5 py-3" : "p-6"}`}>
         <div
-          className="flex items-center gap-3 text-[1.7rem] font-extrabold tracking-wide"
+          className={`flex items-center gap-3 font-extrabold tracking-wide ${IS_MOBILE ? "text-xl" : "text-[1.7rem]"}`}
           style={{ textShadow: OUTLINE }}
         >
           <span className={mode === "free" ? "hidden" : "contents"}>
@@ -903,13 +908,13 @@ export default function Game() {
 
       <div
         ref={(el) => void (hud.current.banner = el)}
-        className="pointer-events-none absolute inset-x-0 top-[26%] text-center text-[9rem] font-black leading-none tracking-wider text-white"
+        className={`pointer-events-none absolute inset-x-0 text-center font-black leading-none tracking-wider text-white ${IS_MOBILE ? "top-[18%] text-[5rem]" : "top-[26%] text-[9rem]"}`}
         style={{ textShadow: `${OUTLINE}, 8px 8px 0 #6a1fd0` }}
       />
 
       {/* speed dial: a round analogue gauge, 0 to 10 for 0 to 250 mph, with the speed
           read out in a small amber display below the needle */}
-      <div style={{ opacity: started ? 1 : 0, transition: "opacity 0.6s" }} className="pointer-events-none absolute bottom-6 right-7 w-[15.5rem]">
+      <div style={{ opacity: started ? 1 : 0, transition: "opacity 0.6s" }} className={`pointer-events-none absolute ${IS_MOBILE ? "bottom-3 left-1/2 w-[9.5rem] -translate-x-1/2" : "bottom-6 right-7 w-[15.5rem]"}`}>
         <svg viewBox="0 0 200 200" className="w-full overflow-visible" style={{ opacity: 0.6 }} aria-hidden>
           <defs>
             <linearGradient id="dialRing" x1="0" y1="0" x2="0" y2="1">
@@ -956,5 +961,54 @@ export default function Game() {
         </svg>
       </div>
     </div>
+  );
+}
+
+
+/** Touch-only extras: a prompt to turn the phone sideways, and a fullscreen button. */
+function MobileExtras({ started }: { started: boolean }) {
+  const [portrait, setPortrait] = useState(false);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(orientation: portrait)");
+    const on = () => setPortrait(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    const fs = () => setFull(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", fs);
+    return () => {
+      mq.removeEventListener("change", on);
+      document.removeEventListener("fullscreenchange", fs);
+    };
+  }, []);
+  const canFull = typeof document !== "undefined" && document.fullscreenEnabled;
+  return (
+    <>
+      {canFull && !started && (
+        <button
+          type="button"
+          aria-label={full ? "Leave fullscreen" : "Fullscreen"}
+          onClick={() => {
+            if (document.fullscreenElement) void document.exitFullscreen();
+            else void document.documentElement.requestFullscreen().catch(() => {});
+          }}
+          className="absolute right-4 top-12 z-20 grid h-10 w-10 place-items-center rounded-full border border-white/25 bg-black/30 text-white/80"
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </svg>
+        </button>
+      )}
+      {portrait && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-5 bg-[#0a0a0a] px-8 text-center">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ animation: "driverot 2s ease-in-out infinite" }}>
+            <rect x="7" y="3" width="10" height="18" rx="2" />
+            <path d="M11 18h2" />
+          </svg>
+          <div className="text-sm tracking-[0.3em] text-white/80">ROTATE YOUR PHONE</div>
+          <style>{`@keyframes driverot{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}`}</style>
+        </div>
+      )}
+    </>
   );
 }

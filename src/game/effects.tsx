@@ -4,6 +4,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { carFx } from "./carFx";
+import { IS_MOBILE } from "./mobile";
 
 // Drift feedback: dark tyre marks laid down behind the rear wheels, and a
 // plume of purple-pink smoke.
@@ -102,7 +103,7 @@ export function Skids() {
   );
 }
 
-const N = 360; // smoke puffs
+const N = IS_MOBILE ? 160 : 360; // smoke puffs
 
 /**
  * Drift smoke. Soft round puffs that start small at the tyre, roll up and out as they grow, and
@@ -224,7 +225,7 @@ export function Smoke() {
   return <points geometry={st.g} material={st.mat} frustumCulled={false} renderOrder={3} />;
 }
 
-const NS = 2000; // sparks
+const NS = IS_MOBILE ? 900 : 2000; // sparks
 
 /**
  * Wall sparks, as streaks. Scraping a wall throws a stream of bright streaks along it: each one

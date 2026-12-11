@@ -28,6 +28,7 @@ import {
   GROUND_DROP,
 } from "./worldgen";
 
+import { IS_MOBILE } from "./mobile";
 import { Bridge } from "./bridge";
 import { Tunnel } from "./tunnel";
 import { City } from "./city";
@@ -974,7 +975,7 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
         if (D < WALL_AT + 6) continue;
         track.sample(s, sample);
         for (const side of [-1, 1]) {
-          const n = 18;
+          const n = IS_MOBILE ? 6 : 18;
           for (let k = 0; k < n; k++) {
             const off = WALL_AT + 2 + grng() * Math.max(0.5, D - WALL_AT - 5);
             const p = sample.p.clone().addScaledVector(sample.r, side * off);
@@ -988,7 +989,7 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
       // small cells, so the far ones can be switched off: the grass is only worth drawing
       // within a few hundred metres, and there is a lot of it
       const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, side: THREE.DoubleSide });
-      addWind(grassMat, "grass-wind-v3", 0.5, 0.4, 0.09, [170, 340]); // grass bends and ripples in the wind
+      addWind(grassMat, "grass-wind-v3", 0.5, 0.4, 0.09, IS_MOBILE ? [90, 190] : [170, 340]); // grass bends and ripples in the wind
       const grass = chunkedInstances(
         grassGeometry(),
         grassMat,
@@ -1148,7 +1149,7 @@ export function Roadside({ track, menu = false }: { track: Track; menu?: boolean
         if (!bs) continue;
         const dx = bs.center.x - cp.x;
         const dz = bs.center.z - cp.z;
-        const r = 350 + bs.radius;
+        const r = (IS_MOBILE ? 200 : 350) + bs.radius;
         ch.visible = dx * dx + dz * dz < r * r;
       }
     }
