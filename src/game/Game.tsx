@@ -401,7 +401,7 @@ function World({
     f.dc += (c.drift - f.dc) * damp(3.5, dt); // the camera takes a moment to react to a slide
     // at the finish the camera pulls up and back, to show the whole car on its way out
     f.fin += ((k.phase === "finished" ? 1 : 0) - f.fin) * damp(k.phase === "finished" ? 0.9 : 6, dt);
-    const back = 4.9 + f.pull - 0.7 * f.dc + 10 * f.fin;
+    const back = 4.9 + f.pull - 0.25 * f.dc + 10 * f.fin; // a slide still pulls in a touch, but far less than before, so the car stays in view
     const height = 1.45 + 0.7 * f.dc + 4 * f.fin; // in a slide the camera rises a little, so the tyre marks behind the car are in view
     // While you are steering or sliding the camera only partly follows the car
     // across the road, which is what gives the swing. Once things calm down it
